@@ -1,31 +1,46 @@
-html js. no build.
+html js. no build, it is ok to use server to save files and other things that is difficult in browser. just do not use bundlers, or other multi-stage and heavy approaches .
 
 text editor with split screen.
 user select 2 files for left and right side.
 scroll sync lines.
 
 
-
 selected line: line where cursor is. if selected line goes above view - selected is top line. highlight number of selected line.
+
 selected sentence: split selected line by '.', skip empty, where cursor is selected.
 
 ctr1 copy current left and current right 'selected line'.
 ctr2 copy current left and current right 'selected sentence'.
 ctr3 paste text to replace in same place as previous copy position.
 
+think about it as translation helper app - it should recreate structure so user can easy paste translation. he copy - pass it to LLM, then paste and fixed source and translation sit on proper place and become in sync.
+
+
+
 store last opened, settings and positions.
 
 think what technology better to use
 
 
-sync selected line L and R textarea. if one has longer line because wrap long text this also should count. should work fast, no need to render whole text.
+sync selected line L and R textarea.
+if one panel has longer line because wrap long text this also should count if possible to create corresponding gaps and align same lines. should work fast, no need to render whole text.
 
-- checkbox to make scroll discrete by lines.
-- checkbox wrap long lines, checked by default
+
+checked by default
+[x] checkbox to make scroll discrete by lines
+[x] checkbox wrap long lines 
 
  after select line small ico buttons appears in the center to copy line left or right. click replace line; shift-click insert line and shift below content.
 
 make in gui test to easy fill long text to visible scroll, copy and inspect result
+
+
+
+### validation
+
+- ensure after select left or right line then corresponding line Y is same.
+- ensure round-trip copy selected sentence - paste give same result
+...
 
 ### example
 
