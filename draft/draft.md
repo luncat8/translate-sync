@@ -30,7 +30,10 @@ checked by default
 [x] checkbox to make scroll discrete by lines
 [x] checkbox wrap long lines 
 
- after select line small ico buttons appears in the center to copy line left or right. click replace line; shift-click insert line and shift below content.
+after select line small ico buttons appears in the center, between L R in same Y row, to copy line left or right. click replace line; shift-click insert line and shift below content.
+
+typical editing of both L R text possible - type, new lines, copy-paste should work
+
 
 make in gui test to easy fill long text to visible scroll, copy and inspect result
 
@@ -73,7 +76,7 @@ right line5  'b.c2d'
 
 
 
-## checkbox enable historical highlight
+## checkbox enable historical highlight (deferred, plan for next version)
 
 if git available - lazy load and show historical versions of both files in dropdown above them and allow to select historical version. Highlight difference current from historical. 
 above file also button to save and button to commit to git only this file. if git not init yet - init it.
