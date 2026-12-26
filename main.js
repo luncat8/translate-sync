@@ -1,0 +1,401 @@
+// owns: boot/wiring, file bars, clipboard actions, GUI test fixture
+// edit for: toolbar buttons, status line, open/save flow, test checks
+const $ = (id) => document.getElementById(id);
+const state = TS.state;
+const core = TS.core;
+const raf2 = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+function setStatus(text) {
+	$('status').textContent = text;
+}
+
+function sideText(side, index) {
+	return state[side].lines[index] ?? '';
+}
+
+function sentenceInfo() {
+	const line = sideText(state.activeSide, state.activeLine);
+	const spans = core.sentenceSpans(line);
+	const span = core.spanAtOffset(line, state.caret[state.activeSide]);
+	return { spans, span, ordinal: span ? span.index : -1 };
+}
+
+function updateStatus(extra) {
+	const info = sentenceInfo();
+	const seg = info.span ? `sentence ${info.ordinal + 1}/${info.spans.length} "${info.span.text}"` : 'no sentence';
+	const copied = state.lastCopy
+		? `copied ${state.lastCopy.kind} @ line ${state.lastCopy.line + 1}${state.lastCopy.kind === 'sentence' ? ` #${state.lastCopy.seg + 1}` : ''}`
+		: 'nothing copied yet';
+	const dirty = ['left', 'right'].filter((side) => state[side].dirty).join(', ');
+	setStatus(extra || `Line ${state.activeLine + 1} · ${state.activeSide} · ${seg} · ${copied}${dirty ? ` · unsaved: ${dirty}` : ''}`);
+	updateSaveButtons();
+}
+
+function updateSaveButtons() {
+	$('saveL').textContent = `Save${state.left.dirty ? ' ●' : ''}`;
+	$('saveR').textContent = `Save${state.right.dirty ? ' ●' : ''}`;
+	$('saveL').disabled = !$('pathL').value.trim();
+	$('saveR').disabled = !$('pathR').value.trim();
+}
+
+async function writeClipboard(text) {
+	try {
+		await navigator.clipboard.writeText(text);
+		return true;
+	} catch {
+		const ta = document.createElement('textarea');
+		ta.value = text;
+		ta.style.position = 'fixed';
+		ta.style.opacity = '0';
+		document.body.append(ta);
+		ta.select();
+		let ok = false;
+		try { ok = document.execCommand('copy'); } catch { ok = false; }
+		ta.remove();
+		return ok;
+	}
+}
+
+function copyOnly(kind) {
+	const line = state.activeLine;
+	if (kind === 'line') {
+		state.lastCopy = { kind, line, seg: null };
+	} else {
+		const info = sentenceInfo();
+		if (!info.span) {
+			setStatus('No sentence on the active line to copy.');
+			return null;
+		}
+		state.lastCopy = { kind, line, seg: info.ordinal };
+	}
+	TS.store.save();
+	const at = (side) => {
+		if (kind === 'line') return sideText(side, line);
+		const spans = core.sentenceSpans(sideText(side, line));
+		return state.lastCopy.seg < spans.length ? spans[state.lastCopy.seg].text : '';
+	};
+	return core.formatClipboard(at('left'), at('right'));
+}
+
+async function doCopy(kind) {
+	const text = copyOnly(kind);
+	if (text === null) return;
+	const ok = await writeClipboard(text);
+	updateStatus(ok ? `Copied ${kind} at line ${state.lastCopy.line + 1} to clipboard.` : `Clipboard write failed — copy manually: ${text}`);
+}
+
+function applyPasteText(text) {
+	if (!state.lastCopy) {
+		setStatus('Nothing to paste into: press Ctrl+1 or Ctrl+2 to copy first.');
+		return false;
+	}
+	const parsed = core.parseClipboard(text);
+	if (!parsed) {
+		setStatus('Clipboard is not in "## left data: / ## right data:" format — nothing changed.');
+		return false;
+	}
+	TS.editor.setLines('left', core.applyPaste(state.left.lines, state.lastCopy, parsed.left));
+	TS.editor.setLines('right', core.applyPaste(state.right.lines, state.lastCopy, parsed.right));
+	state.left.dirty = true;
+	state.right.dirty = true;
+	TS.editor.setActive(state.lastCopy.line, state.activeSide, { caret: state.caret[state.activeSide], scroll: true });
+	TS.store.saveSoon();
+	updateStatus(`Pasted ${state.lastCopy.kind} back at line ${state.lastCopy.line + 1}.`);
+	return true;
+}
+
+async function doPaste() {
+	if (!state.lastCopy) {
+		setStatus('Nothing to paste into: press Ctrl+1 or Ctrl+2 to copy first.');
+		return;
+	}
+	let text = null;
+	try {
+		text = await navigator.clipboard.readText();
+	} catch {
+		$('pasteText').value = '';
+		$('pasteDlg').showModal();
+		setStatus('Clipboard read was blocked by the browser — paste into the dialog instead.');
+		return;
+	}
+	if (!text) {
+		setStatus('Clipboard is empty.');
+		return;
+	}
+	applyPasteText(text);
+}
+
+function dirOf(path) {
+	const at = path.lastIndexOf('/');
+	return at < 0 ? '' : path.slice(0, at);
+}
+
+function joinPath(dir, name) {
+	return dir ? `${dir}/${name}` : name;
+}
+
+function parentOf(dir) {
+	if (!dir) return '';
+	const at = dir.lastIndexOf('/');
+	return at < 0 ? '' : dir.slice(0, at);
+}
+
+const fileDir = { left: '', right: '' };
+
+async function refreshFileList(side) {
+	const select = $(side === 'left' ? 'filesL' : 'filesR');
+	try {
+		const data = await TS.api.list(fileDir[side]);
+		select.replaceChildren();
+		if (fileDir[side]) {
+			const up = document.createElement('option');
+			up.value = 'dir:..';
+			up.textContent = '↑ ..';
+			select.append(up);
+		}
+		for (const entry of data.entries) {
+			const option = document.createElement('option');
+			option.value = `${entry.dir ? 'dir' : 'file'}:${entry.name}`;
+			option.textContent = entry.dir ? `▸ ${entry.name}/` : entry.name;
+			select.append(option);
+		}
+	} catch (error) {
+		setStatus(`Cannot list files: ${error.message} — is the server running?`);
+	}
+}
+
+async function openSide(side) {
+	const input = $(side === 'left' ? 'pathL' : 'pathR');
+	const path = input.value.trim();
+	if (!path) {
+		setStatus('Type a file path first, or pick one from the file list.');
+		return false;
+	}
+	try {
+		const data = await TS.api.read(path);
+		state[side].path = data.path;
+		state[side].dirty = false;
+		input.value = data.path;
+		fileDir[side] = dirOf(data.path);
+		TS.editor.setLines(side, core.splitText(data.text));
+		const saved = TS.store.positionFor(data.path);
+		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: true });
+		else TS.editor.setActive(state.activeLine, side, { scroll: true });
+		await refreshFileList(side);
+		TS.store.save();
+		updateStatus(`Opened ${data.path} (${state[side].lines.length} lines).`);
+		return true;
+	} catch (error) {
+		setStatus(`Cannot open ${path}: ${error.message}`);
+		return false;
+	}
+}
+
+async function saveSide(side) {
+	const input = $(side === 'left' ? 'pathL' : 'pathR');
+	const path = input.value.trim();
+	if (!path) {
+		setStatus('Type a file path to save into.');
+		return;
+	}
+	try {
+		const data = await TS.api.write(path, core.joinText(state[side].lines));
+		state[side].path = path;
+		state[side].dirty = false;
+		fileDir[side] = dirOf(path);
+		await refreshFileList(side);
+		TS.store.save();
+		updateStatus(`Saved ${path} (${data.size} bytes).`);
+	} catch (error) {
+		setStatus(`Cannot save ${path}: ${error.message}`);
+	}
+}
+
+function bindFileBar(side) {
+	const suffix = side === 'left' ? 'L' : 'R';
+	$(`open${suffix}`).addEventListener('click', () => openSide(side));
+	$(`save${suffix}`).addEventListener('click', () => saveSide(side));
+	$(`path${suffix}`).addEventListener('input', updateSaveButtons);
+	$(`path${suffix}`).addEventListener('keydown', (event) => {
+		if (event.key === 'Enter') openSide(side);
+	});
+	$(`files${suffix}`).addEventListener('change', async (event) => {
+		const value = event.target.value;
+		event.target.value = '';
+		if (!value) return;
+		const [kind, name] = [value.slice(0, value.indexOf(':')), value.slice(value.indexOf(':') + 1)];
+		if (kind === 'dir') {
+			fileDir[side] = name === '..' ? parentOf(fileDir[side]) : joinPath(fileDir[side], name);
+			await refreshFileList(side);
+			return;
+		}
+		$(`path${suffix}`).value = joinPath(fileDir[side], name);
+		await openSide(side);
+	});
+}
+
+function makeFixtureLines(word) {
+	const lines = [];
+	for (let i = 1; i <= 600; i++) {
+		const long = i % 50 === 0;
+		lines.push(long
+			? `${i}. ${(`long ${word} sentence with several words to wrap. `).repeat(10)}end${i}`
+			: `${i}.alpha ${word} beta.gamma ${word} delta`);
+	}
+	return lines;
+}
+
+function fillTestText(force) {
+	if (!force && (state.left.dirty || state.right.dirty) && !confirm('Replace both buffers with GUI test text? Unsaved edits will be lost.'))
+		return false;
+	TS.editor.setLines('left', makeFixtureLines('left'));
+	TS.editor.setLines('right', makeFixtureLines('right'));
+	state.left.path = '';
+	state.right.path = '';
+	state.left.dirty = false;
+	state.right.dirty = false;
+	$('pathL').value = '';
+	$('pathR').value = '';
+	TS.editor.setActive(350, 'left', { caret: 3 });
+	TS.editor.scrollToLine(350);
+	return true;
+}
+
+function assert(cond, message) {
+	if (!cond) throw new Error(message);
+}
+
+async function runGuiChecks() {
+	const results = [];
+	const check = async (name, fn) => {
+		try {
+			await fn();
+			results.push(`PASS ${name}`);
+		} catch (error) {
+			results.push(`FAIL ${name}: ${error.message}`);
+		}
+	};
+	fillTestText(true);
+	await raf2();
+	await check('selected line Y and numbers align on both sides', async () => {
+		TS.editor.setActive(350, 'left', { caret: 3 });
+		TS.editor.scrollToLine(350);
+		await raf2();
+		const row = TS.editor.rowEl(350);
+		assert(row, 'row 350 is not rendered');
+		assert(row.classList.contains('selected'), 'row 350 is not selected');
+		assert(row._gL.textContent === '351' && row._gR.textContent === '351', `gutters are "${row._gL.textContent}"/"${row._gR.textContent}"`);
+		assert(row._taL.offsetTop === row._taR.offsetTop, 'cell Y differs between sides');
+	});
+	await check('sentence round-trip matches the draft example', async () => {
+		TS.editor.setLineText('left', 350, '1.222');
+		TS.editor.setLineText('right', 350, 'b.c.d');
+		TS.editor.setActive(350, 'left', { caret: 3 });
+		const copied = copyOnly('sentence');
+		assert(copied === core.formatClipboard('222', 'c'), `copied ${JSON.stringify(copied)}`);
+		assert(applyPasteText(core.formatClipboard('', 'c2')), 'paste was rejected');
+		assert(sideText('left', 350) === '1.', `left is "${sideText('left', 350)}"`);
+		assert(sideText('right', 350) === 'b.c2.d', `right is "${sideText('right', 350)}"`);
+	});
+	await check('line copy/paste replaces both lines', async () => {
+		TS.editor.setLineText('left', 350, 'hello left');
+		TS.editor.setLineText('right', 350, 'hello right');
+		TS.editor.setActive(350, 'left', { caret: 3 });
+		assert(copyOnly('line') === core.formatClipboard('hello left', 'hello right'), 'line clipboard mismatch');
+		assert(applyPasteText(core.formatClipboard('changed left', 'changed right')), 'paste was rejected');
+		assert(sideText('left', 350) === 'changed left' && sideText('right', 350) === 'changed right', 'lines not replaced');
+	});
+	await check('center replace and shift-insert', async () => {
+		TS.editor.setLineText('left', 350, 'from left');
+		TS.editor.setLineText('right', 350, 'old right');
+		TS.editor.setActive(350, 'left', { caret: 3 });
+		TS.editor.copyLineAcross('left', false);
+		assert(sideText('right', 350) === 'from left', 'replace failed');
+		TS.editor.setLineText('right', 350, 'insert me');
+		const before = state.left.lines.length;
+		TS.editor.copyLineAcross('right', true);
+		assert(state.left.lines.length === before + 1, 'insert did not add a line');
+		assert(sideText('left', 350) === 'insert me' && sideText('left', 351) === 'from left', 'insert did not shift content down');
+	});
+	await check('Enter splits and Backspace merges a line', async () => {
+		TS.editor.setLineText('left', 350, 'abcd');
+		TS.editor.focusCell(350, 'left', 2);
+		const row = TS.editor.rowEl(350);
+		assert(row, 'row 350 is not rendered for editing');
+		row._taL.value = 'ab\ncd';
+		row._taL.setSelectionRange(5, 5);
+		row._taL.dispatchEvent(new Event('input', { bubbles: true }));
+		assert(sideText('left', 350) === 'ab' && sideText('left', 351) === 'cd', `split gave "${sideText('left', 350)}"/"${sideText('left', 351)}"`);
+		const rowNow = TS.editor.rowEl(351);
+		assert(rowNow, 'row 351 is not rendered after split');
+		rowNow._taL.setSelectionRange(0, 0);
+		rowNow._taL.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+		assert(sideText('left', 350) === 'abcd', `merge gave "${sideText('left', 350)}"`);
+	});
+	fillTestText(true);
+	$('testResults').textContent = results.join('\n');
+	$('testPanel').open = true;
+	setStatus(`GUI checks finished: ${results.filter((r) => r.startsWith('PASS')).length}/${results.length} passed — details below the panes.`);
+}
+
+function bindKeys() {
+	document.addEventListener('keydown', (event) => {
+		if (event.metaKey || (!event.ctrlKey && !event.altKey)) return;
+		const digit = /^Digit([123])$|^Numpad([123])$/.exec(event.code);
+		if (!digit) return;
+		event.preventDefault();
+		if (event.repeat) return;
+		const which = digit[1] || digit[2];
+		if (which === '1') doCopy('line');
+		else if (which === '2') doCopy('sentence');
+		else doPaste();
+	});
+}
+
+function init() {
+	const saved = TS.store.load();
+	$('chkDiscrete').checked = state.settings.discrete;
+	$('chkWrap').checked = state.settings.wrap;
+	$('pathL').value = saved.left;
+	$('pathR').value = saved.right;
+	fileDir.left = dirOf(saved.left);
+	fileDir.right = dirOf(saved.right);
+	TS.editor.init($('scroll'));
+	TS.editor.onActiveChange = () => { TS.store.rememberPosition('left'); TS.store.rememberPosition('right'); TS.store.saveSoon(); updateStatus(); };
+	TS.editor.onStateChange = (side) => {
+		state[side].dirty = true;
+		TS.store.rememberPosition(side);
+		TS.store.saveSoon();
+		updateStatus();
+	};
+	bindFileBar('left');
+	bindFileBar('right');
+	bindKeys();
+	$('btnCopyLine').addEventListener('click', () => doCopy('line'));
+	$('btnCopySentence').addEventListener('click', () => doCopy('sentence'));
+	$('btnPaste').addEventListener('click', () => doPaste());
+	$('btnTest').addEventListener('click', () => { if (fillTestText(false)) runGuiChecks(); });
+	$('chkDiscrete').addEventListener('change', (event) => {
+		state.settings.discrete = event.target.checked;
+		TS.store.save();
+		setStatus(`Discrete line scrolling ${event.target.checked ? 'on' : 'off'}.`);
+	});
+	$('chkWrap').addEventListener('change', (event) => {
+		TS.editor.setWrap(event.target.checked);
+		TS.store.save();
+		setStatus(`Wrap long lines ${event.target.checked ? 'on' : 'off'}.`);
+	});
+	$('pasteApply').addEventListener('click', () => {
+		if (applyPasteText($('pasteText').value)) $('pasteDlg').close();
+	});
+	refreshFileList('left');
+	refreshFileList('right');
+	updateStatus();
+	(async () => {
+		if (saved.left) await openSide('left');
+		if (saved.right) await openSide('right');
+		if (saved.left) TS.editor.setActive(state.activeLine, state.activeSide, { scroll: true });
+	})();
+}
+
+init();

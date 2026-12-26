@@ -40,9 +40,14 @@ getObj().data().action()
 - relevance is decided from head -12. never read a full file just to learn what it is.
 
 - keep this map updated when ownership changes:
-	main.js — owns boot/wiring. edit for load order, boot, wiring.
-	ui.js — owns <ui concern>. edit for <ui changes>.
-	experiments/ — node measurement scripts.
+main.js — owns boot/wiring, file bars, clipboard actions, GUI test. edit for toolbar, open/save flow, test checks.
+core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, wrap estimation.
+store.js — owns shared state, localStorage persistence, file-API client. edit for settings schema, saved positions.
+editor.js — owns virtualized paired renderer, cell editing, scrolling/selection. edit for row heights, caret navigation, center-copy buttons.
+server.js — owns Node stdlib static serving + file API. edit for endpoints, path confinement, atomic writes.
+style.css — owns all presentation. edit for layout and row/gutter/center styling.
+tests/ — node --test pure-logic tests for core.js.
+experiments/ — node measurement scripts.
 - new code goes to its owner, never appended "because the file is already there". no owner exists -> new file + header + map entry.
 - Keep files under ~600 lines where practical. Go beyond that only with a reason
 - moves are pure moves: contiguous ranges, snap to enclosing declarations, no behavior change.

@@ -1,0 +1,85 @@
+// owns: pure-logic tests for core.js (run: node --test tests/)
+// edit for: sentence, clipboard, paste, and wrap cases
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const core = require('../core.js');
+
+test('split/join round-trips a trailing newline', () => {
+	const lines = core.splitText('a\r\nb\n');
+	assert.deepEqual(lines, ['a', 'b', '']);
+	assert.equal(core.joinText(lines), 'a\nb\n');
+	assert.deepEqual(core.splitText(''), ['']);
+});
+
+test('sentence spans skip empty runs and keep offsets', () => {
+	assert.deepEqual(core.sentenceSpans('a..b.'), [
+		{ start: 0, end: 1, text: 'a' },
+		{ start: 3, end: 4, text: 'b' },
+	]);
+	assert.deepEqual(core.sentenceSpans('...'), []);
+	assert.deepEqual(core.sentenceSpans('1.222'), [
+		{ start: 0, end: 1, text: '1' },
+		{ start: 2, end: 5, text: '222' },
+	]);
+});
+
+test('span at offset: dot picks the following sentence', () => {
+	assert.equal(core.spanAtOffset('1.222', 3).text, '222');
+	assert.equal(core.spanAtOffset('1.222', 1).text, '222');
+	assert.equal(core.spanAtOffset('1.222', 0).text, '1');
+	assert.equal(core.spanAtOffset('1.222', 5).text, '222');
+	assert.equal(core.spanAtOffset('1.222', 3).index, 1);
+	assert.equal(core.spanAtOffset('a..b', 2).text, 'b');
+	assert.equal(core.spanAtOffset('...', 1), null);
+});
+
+test('clipboard format/parse round-trips, order enforced', () => {
+	const text = core.formatClipboard('222', 'c');
+	assert.equal(text, '## left data:\n222\n## right data:\nc');
+	assert.deepEqual(core.parseClipboard(text), { left: '222', right: 'c' });
+	assert.deepEqual(core.parseClipboard(`${text}\n`), { left: '222', right: 'c' });
+	assert.deepEqual(core.parseClipboard(core.formatClipboard('a\nb', '')), { left: 'a\nb', right: '' });
+	assert.equal(core.parseClipboard('222\nc'), null);
+	assert.equal(core.parseClipboard('## right data:\nc\n## left data:\n222'), null);
+});
+
+test('draft example: sentence paste with empty left side', () => {
+	const copy = { kind: 'sentence', line: 1, seg: 1 };
+	const parsed = core.parseClipboard(core.formatClipboard('', 'c2'));
+	const left = core.applyPaste(['x', '1.222'], copy, parsed.left);
+	const right = core.applyPaste(['y', 'b.c.d'], copy, parsed.right);
+	assert.deepEqual(left, ['x', '1.']);
+	assert.deepEqual(right, ['y', 'b.c2.d']);
+});
+
+test('line paste replaces both sides and splits multi-line text', () => {
+	const copy = { kind: 'line', line: 0, seg: null };
+	assert.deepEqual(core.applyPaste(['old'], copy, 'new'), ['new']);
+	assert.deepEqual(core.applyPaste(['old', 'keep'], copy, 'one\ntwo'), ['one', 'two', 'keep']);
+	assert.deepEqual(core.applyPaste(['old'], copy, ''), ['']);
+});
+
+test('missing sentence ordinal appends at end of line', () => {
+	const copy = { kind: 'sentence', line: 0, seg: 5 };
+	assert.deepEqual(core.applyPaste(['a.b'], copy, 'z'), ['a.bz']);
+});
+
+test('sentence paste preserves dots and splits multi-line replacements', () => {
+	const copy = { kind: 'sentence', line: 0, seg: 1 };
+	assert.deepEqual(core.applyPaste(['a.b.c'], copy, 'x\ny'), ['a.x', 'y.c']);
+});
+
+test('wrap count with a fake 10px-per-char measurer', () => {
+	const measure = (s) => s.length * 10;
+	assert.equal(core.wrapCount('', 50, measure), 1);
+	assert.equal(core.wrapCount('hello world', 50, measure), 2);
+	assert.equal(core.wrapCount('helloworld!', 50, measure), 3);
+	assert.equal(core.wrapCount('aa bb cc dd ee', 50, measure), 3);
+	assert.equal(core.wrapCount('short', 50, measure), 1);
+	assert.equal(core.wrapCount('anything', 0, measure), 1);
+});
+
+test('expandTabs pads to the next tab stop', () => {
+	assert.equal(core.expandTabs('a\tb'), 'a       b');
+	assert.equal(core.expandTabs('\tx'), '        x');
+});

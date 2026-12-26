@@ -1,4 +1,6 @@
+# translate-sync
 
+Split-screen translation editor: two files side by side, lines always aligned.
 
-## this project
-
+Run: `node server.js`, then open http://localhost:5173/ (options: `PORT`, `TS_ROOT`).
+Type a path per side and Open; Ctrl+1/Alt+1 copy line, Ctrl+2/Alt+2 copy sentence, Ctrl+3/Alt+3 paste back.

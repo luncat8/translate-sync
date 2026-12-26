@@ -1,13 +1,60 @@
+<!-- owns: page skeleton and script load order -->
+<!-- edit for: toolbar, file bars, scroll container, dialog shells -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title></title>
+<title>translate-sync</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-  <canvas id="c"></canvas>
+<header id="toolbar">
+	<span class="brand">translate-sync</span>
+	<button type="button" id="btnCopyLine" title="Copy selected line from both sides (Ctrl+1 / Alt+1)">Copy line</button>
+	<button type="button" id="btnCopySentence" title="Copy selected sentence from both sides (Ctrl+2 / Alt+2)">Copy sentence</button>
+	<button type="button" id="btnPaste" title="Paste clipboard back to the copied position (Ctrl+3 / Alt+3)">Paste to place</button>
+	<button type="button" id="btnTest" title="Fill both panes with 600 generated lines and run the in-app checks">GUI test</button>
+	<label><input type="checkbox" id="chkDiscrete" checked> Discrete scroll by lines</label>
+	<label><input type="checkbox" id="chkWrap" checked> Wrap long lines</label>
+	<label title="Deferred to the next version — see 0.2-plan.md"><input type="checkbox" id="chkGit" disabled> Git history (next version)</label>
+</header>
+<div id="filebars">
+	<section class="filebar">
+		<span class="sideLabel">Left</span>
+		<input id="pathL" type="text" spellcheck="false" placeholder="folder/file.txt" aria-label="Left file path">
+		<button type="button" id="openL">Open</button>
+		<button type="button" id="saveL">Save</button>
+		<select id="filesL" aria-label="Browse left folder"></select>
+	</section>
+	<div class="centerHead"></div>
+	<section class="filebar">
+		<span class="sideLabel">Right</span>
+		<input id="pathR" type="text" spellcheck="false" placeholder="folder/file.txt" aria-label="Right file path">
+		<button type="button" id="openR">Open</button>
+		<button type="button" id="saveR">Save</button>
+		<select id="filesR" aria-label="Browse right folder"></select>
+	</section>
 </div>
+<main id="scroll"></main>
+<details id="testPanel">
+	<summary>GUI test results</summary>
+	<pre id="testResults"></pre>
+</details>
+<footer id="status"></footer>
+<dialog id="pasteDlg">
+	<form method="dialog">
+		<p>Paste the edited clipboard text here, then Apply:</p>
+		<textarea id="pasteText" rows="8" cols="60" spellcheck="false"></textarea>
+		<div class="dlgButtons">
+			<button type="button" id="pasteApply">Apply paste</button>
+			<button type="submit">Cancel</button>
+		</div>
+	</form>
+</dialog>
+<script src="core.js"></script>
+<script src="store.js"></script>
+<script src="editor.js"></script>
+<script src="main.js"></script>
 </body>
 </html>

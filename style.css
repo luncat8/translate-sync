@@ -1,0 +1,216 @@
+/* owns: all presentation */
+/* edit for: layout, row/gutter/center-button styling, theme */
+* {
+	box-sizing: border-box;
+}
+html, body {
+	height: 100%;
+}
+body {
+	margin: 0;
+	height: 100vh;
+	display: flex;
+	flex-direction: column;
+	font: 13px/1.5 system-ui, sans-serif;
+	color: #1c2430;
+	background: #eef0f3;
+}
+button {
+	font: inherit;
+	font-size: 12px;
+	padding: 2px 8px;
+	border: 1px solid #b9c0cb;
+	border-radius: 4px;
+	background: #fff;
+	cursor: pointer;
+}
+button:hover:not(:disabled) {
+	background: #e8eef7;
+}
+button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+input[type="text"], select {
+	font: inherit;
+	font-size: 12px;
+	padding: 2px 6px;
+	border: 1px solid #b9c0cb;
+	border-radius: 4px;
+	background: #fff;
+}
+#toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	padding: 6px 10px;
+	background: #dfe4ec;
+	border-bottom: 1px solid #bcc4d1;
+}
+.brand {
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+#filebars {
+	display: grid;
+	grid-template-columns: 1fr 54px 1fr;
+	background: #e4e8ef;
+	border-bottom: 1px solid #bcc4d1;
+}
+.filebar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	min-width: 0;
+}
+.filebar input[type="text"] {
+	flex: 1 1 120px;
+	min-width: 60px;
+}
+.filebar select {
+	flex: 0 1 150px;
+	min-width: 70px;
+}
+.sideLabel {
+	font-weight: 600;
+	font-size: 12px;
+}
+#scroll {
+	flex: 1;
+	overflow-y: auto;
+	overflow-x: hidden;
+	position: relative;
+	background: #fff;
+}
+#inner {
+	position: relative;
+	width: 100%;
+}
+.row {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	display: grid;
+	grid-template-columns: 46px 1fr 54px 1fr 46px;
+	align-items: stretch;
+	border-bottom: 1px solid #edf0f4;
+	background: #fff;
+}
+.row.selected {
+	background: #fff6d9;
+}
+.gno {
+	font: 12px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	text-align: right;
+	padding: 2px 6px 2px 2px;
+	color: #8a93a3;
+	background: #f4f6f9;
+	user-select: none;
+	cursor: pointer;
+}
+.row.selected .gno {
+	background: #2563eb;
+	color: #fff;
+	font-weight: 700;
+}
+.cell {
+	display: flex;
+	min-width: 0;
+}
+.cell.activeCell {
+	background: #fffdf2;
+}
+.cell.missing textarea {
+	background: repeating-linear-gradient(-45deg, #fff 0 6px, #fafbfc 6px 12px);
+}
+.cell textarea {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: none;
+	resize: none;
+	overflow: hidden;
+	font: 13px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	padding: 2px 8px;
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	background: transparent;
+	color: inherit;
+}
+#scroll.nowrap .cell textarea {
+	white-space: pre;
+	overflow-x: auto;
+}
+.center {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	background: #f4f6f9;
+	border-left: 1px solid #edf0f4;
+	border-right: 1px solid #edf0f4;
+}
+.cbtn {
+	opacity: 0;
+	pointer-events: none;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	line-height: 1;
+	font-size: 13px;
+}
+.row.selected .cbtn {
+	opacity: 1;
+	pointer-events: auto;
+}
+.mirror {
+	position: absolute;
+	left: -9999px;
+	top: 0;
+	visibility: hidden;
+	pointer-events: none;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+#testPanel {
+	background: #fff;
+	border-top: 1px solid #bcc4d1;
+}
+#testPanel summary {
+	padding: 2px 10px;
+	font-size: 12px;
+	cursor: pointer;
+}
+#testResults {
+	margin: 0;
+	padding: 4px 10px 8px;
+	max-height: 180px;
+	overflow: auto;
+	font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+	white-space: pre-wrap;
+}
+#status {
+	padding: 4px 10px;
+	font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+	background: #dfe4ec;
+	border-top: 1px solid #bcc4d1;
+	white-space: pre-wrap;
+}
+#pasteDlg {
+	border: 1px solid #9aa5b5;
+	border-radius: 6px;
+}
+#pasteDlg textarea {
+	display: block;
+	font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace;
+}
+.dlgButtons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-top: 8px;
+}

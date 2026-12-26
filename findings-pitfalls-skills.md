@@ -1,0 +1,7 @@
+# findings / pitfalls / skills
+
+- Classic (non-module) scripts share one global lexical scope: a top-level `const TS` in two files is a SyntaxError that kills the later file. Declare shared globals once in the first-loaded file; `node --check` per file cannot catch this — a DOM smoke load can. (0.1)
+
+- Chrome reserves Ctrl+1..3 for tab switching and they cannot be intercepted there; bind Alt+1..3 (via `event.code`, since Alt changes `event.key`) and duplicate the actions as toolbar buttons. (0.1)
+- A canvas word-wrap estimate can mispredict CSS wrap (tabs, space runs): correct visible rows once against the real textarea `scrollHeight` and rebuild the row prefix, instead of trusting the estimator everywhere. (0.1)
+- `navigator.clipboard.readText()` throws NotAllowedError without permission in many contexts; a modal paste dialog is the reliable fallback for paste-back flows. (0.1)
