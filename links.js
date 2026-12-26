@@ -129,6 +129,8 @@ TS.links = {
 	},
 
 	acceptMine(index) {
+		const s = TS.state;
+		if (!s.left.lines[index] || !s.right.lines[index]) return;
 		for (const cand of this.candidates(index)) this.removePair(cand.pair);
 		this.accept(index);
 	},
