@@ -402,7 +402,7 @@
 
 	function doubleClick(event) {
 		const cell = cellAt(event.target);
-		if (!cell) return;
+		if (!cell || ed.isPreviewCell(cell)) return;
 		event.preventDefault();
 		const side = cell.dataset.side;
 		const point = pointAtClient(event.clientX, event.clientY, side);

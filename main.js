@@ -367,6 +367,10 @@ async function runGuiChecks() {
 		press(false);
 		assert(TS.editor.preview?.pinned, 'click did not pin the diff again');
 		assert(TS.editor.isPreviewCell(row._cL) && !TS.editor.isPreviewCell(row._cR), 'pinned preview does not own its cell');
+		row._cL._text.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+		assert(TS.editor.preview?.pinned && TS.editor.preview.line === 350, 'press on the pinned preview cell reverted it to the current version');
+		row._cL._text.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }));
+		assert(TS.editor.preview?.pinned && !TS.editor.selection, 'double-click on the pinned preview hijacked the selection');
 		gno.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 9 }));
 		TS.editor.gutterPress.at -= 1000;
 		gno.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 9 }));

@@ -482,7 +482,8 @@ ed.endPreview = () => {
 };
 
 // A pinned preview owns its cell: presses there select the historical text natively instead of the current text.
-ed.isPreviewCell = (cell) => Boolean(ed.preview?.pinned && cell.dataset.side === ed.preview.side && Number(cell.closest('.row')?.dataset.idx) === ed.preview.line);
+// Cells live in pane layers, never inside .row, so identity comes from the cell's own dataset.
+ed.isPreviewCell = (cell) => Boolean(ed.preview?.pinned && cell.dataset.side === ed.preview.side && Number(cell.dataset.idx) === ed.preview.line);
 
 function closePreviewToCell(side, index) {
 	ed.preview = null;
@@ -688,7 +689,11 @@ function cellKeydown(event) {
 		ed.endPreview();
 		return;
 	}
-	if (ed.selectionKeydown?.(event)) return;
+	if (ed.selectionKeydown?.(event)) {
+		// A keyboard selection command edits current text; the historical view must not stay over it.
+		if (ed.preview) ed.endPreview();
+		return;
+	}
 	const ta = event.target;
 	if (!(ta instanceof HTMLTextAreaElement)) return;
 	const cell = cellAt(ta);
