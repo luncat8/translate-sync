@@ -463,6 +463,27 @@ async function runGuiChecks() {
 		assert(TS.editor.rowsByIdx.size < state.left.lines.length, 'selection rendered the whole file');
 		TS.editor.clearSelection();
 	});
+	await check('wheel keeps scrolling by whole rows', async () => {
+		const scrollEl = $('scroll');
+		const discrete = state.settings.discrete;
+		state.settings.discrete = true;
+		try {
+			TS.editor.scrollToLine(300);
+			await raf2();
+			const notch = () => TS.editor.panes.left.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, deltaMode: 0, bubbles: true, cancelable: true }));
+			const start = scrollEl.scrollTop;
+			notch();
+			await raf2();
+			const first = scrollEl.scrollTop;
+			assert(first - start >= 18, `one notch moved only ${first - start}px`);
+			notch();
+			notch();
+			await raf2();
+			assert(scrollEl.scrollTop > first, `the wheel stopped ${first - start}px into the file`);
+		} finally {
+			state.settings.discrete = discrete;
+		}
+	});
 	fillTestText(true);
 	$('testResults').textContent = results.join('\n');
 	$('testPanel').open = true;

@@ -5,7 +5,6 @@ const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 const FIXED_W = 46 + 72 + 46;
 const TEXT_PAD_X = 16;
-const WHEEL_PX = 100;
 
 const ed = TS.editor = {
 	scrollEl: null,
@@ -27,6 +26,7 @@ const ed = TS.editor = {
 	preview: null,
 	gutterPress: null,
 	onLinesChange: null,
+	wheelRest: 0,
 };
 
 function curState() { return TS.state; }
@@ -751,43 +751,65 @@ function cellKeydown(event) {
 }
 
 function clampActiveToView() {
-	if (ed.selection) return;
+	if (ed.selection) return false;
 	const s = curState();
 	const vh = ed.scrollEl.clientHeight || 600;
 	const top = findLineAt(ed.scrollEl.scrollTop);
 	const bottom = findLineAt(ed.scrollEl.scrollTop + vh - 1);
-	if (s.activeLine >= top && s.activeLine <= bottom) return;
+	if (s.activeLine >= top && s.activeLine <= bottom) return false;
 	s.activeLine = s.activeLine < top ? top : bottom;
 	const text = s[s.activeSide].lines[s.activeLine] || '';
 	s.caret[s.activeSide] = Math.min(s.caret[s.activeSide], text.length);
 	ed.render();
 	ed.onActiveChange?.();
+	return true;
 }
 
 ed.clampActiveToView = clampActiveToView;
 
+function wheelPixels(event, rowPx) {
+	if (event.deltaMode === 1) return event.deltaY * rowPx;
+	if (event.deltaMode === 2) return event.deltaY * ed.scrollEl.clientHeight;
+	return event.deltaY;
+}
+
+// Wheel travel is kept in pixels and spent a whole row at a time; the remainder carries
+// over so trackpads and slow wheels move rows instead of a row per event.
+function wheelRows(event) {
+	const rowPx = Math.max(LINE_PX, rowHeightAt(findLineAt(ed.scrollEl.scrollTop)));
+	const px = wheelPixels(event, rowPx);
+	if (px * ed.wheelRest <= 0) ed.wheelRest = 0;
+	ed.wheelRest += px;
+	const rows = Math.trunc(ed.wheelRest / rowPx);
+	ed.wheelRest -= rows * rowPx;
+	return rows;
+}
+
+function rowSnapOffset(from, rows) {
+	const line = findLineAt(from);
+	// Scrolling up out of a partial row first aligns that row; the previous row is another notch away.
+	const aligned = rows < 0 && from > rowTop(line) ? line + 1 : line;
+	return rowTop(Math.max(0, Math.min(aligned + rows, rowCount() - 1)));
+}
+
 ed.wheel = (event) => {
 	const el = ed.scrollEl;
-	if (!curState().settings.discrete || event.ctrlKey || event.metaKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-	if (event.cancelable !== false) event.preventDefault?.();
-	const dir = event.deltaY > 0 ? 1 : -1;
-	const top = el.scrollTop;
-	const line = findLineAt(top);
-	let target;
-	if (event.deltaMode === 2) {
-		target = findLineAt(top + dir * el.clientHeight);
-		if (target === line) target += dir;
-	} else {
-		const steps = event.deltaMode === 1 ? Math.max(1, Math.round(Math.abs(event.deltaY))) : Math.max(1, Math.floor(Math.abs(event.deltaY) / WHEEL_PX));
-		// Scrolling up from a partial row first aligns that row; its previous row is another notch away.
-		target = line + dir * (steps - (dir < 0 && top > rowTop(line) ? 1 : 0));
+	if (!curState().settings.discrete || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+		ed.wheelRest = 0;
+		return;
 	}
-	target = Math.max(0, Math.min(target, rowCount() - 1));
-	const next = rowTop(target);
-	if (next !== top) {
-		el.scrollTop = next;
-		ed.render();
+	if (!event.deltaY) return;
+	const rows = wheelRows(event);
+	// A sub-row gesture still belongs to the discrete scroll: it moves once the remainder adds up.
+	if (!rows) {
+		if (event.cancelable !== false) event.preventDefault();
+		return;
 	}
+	const before = el.scrollTop;
+	el.scrollTop = rowSnapOffset(before, rows);
+	// The scroll listener repaints; anything the browser clamps away falls back to native
+	// scrolling instead of a dead wheel.
+	if (el.scrollTop !== before && event.cancelable !== false) event.preventDefault();
 };
 
 let resizeTimer = 0;
@@ -811,8 +833,8 @@ ed.init = (scrollEl) => {
 	ed.mirror.className = 'mirror';
 	scrollEl.append(ed.mirror);
 	scrollEl.addEventListener('scroll', () => {
-		ed.queueRender();
-		clampActiveToView();
+		// Clamping repaints when it moves the active row, so ask for a render only when it did not.
+		if (!clampActiveToView()) ed.queueRender();
 	}, { passive: true });
 	scrollEl.addEventListener('wheel', ed.wheel, { capture: true, passive: false });
 	window.addEventListener('resize', () => {
