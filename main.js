@@ -46,7 +46,12 @@ function updateSaveButtons() {
 	$('saveR').disabled = !$('pathR').value.trim();
 }
 
+// Last text this app copied: paste-back falls back to it when the system
+// clipboard read is blocked, so Ctrl+1 then Ctrl+3 works regardless.
+let lastWrittenClip = '';
+
 async function writeClipboard(text) {
+	lastWrittenClip = text;
 	try {
 		await navigator.clipboard.writeText(text);
 		return true;
@@ -121,11 +126,16 @@ async function doPaste() {
 	try {
 		text = await navigator.clipboard.readText();
 	} catch {
-		$('pasteText').value = '';
-		$('pasteDlg').showModal();
-		setStatus('Clipboard read was blocked by the browser — paste into the dialog instead.');
+		if (lastWrittenClip && applyPasteText(lastWrittenClip))
+			setStatus(`Pasted ${state.lastCopy.kind} back at line ${state.lastCopy.line + 1} (system clipboard read blocked; used the last text copied here).`);
+		else {
+			$('pasteText').value = '';
+			$('pasteDlg').showModal();
+			setStatus('Clipboard read was blocked by the browser — paste into the dialog instead.');
+		}
 		return;
 	}
+	if (!text && lastWrittenClip) text = lastWrittenClip;
 	if (!text) {
 		setStatus('Clipboard is empty.');
 		return;
