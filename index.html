@@ -17,7 +17,7 @@
 	<button type="button" id="btnTest" title="Fill both panes with 600 generated lines and run the in-app checks">GUI test</button>
 	<label><input type="checkbox" id="chkDiscrete" checked> Discrete scroll by lines</label>
 	<label><input type="checkbox" id="chkWrap" checked> Wrap long lines</label>
-	<label><input type="checkbox" id="chkUseLLM"> Use LLM</label>
+	<label><input type="checkbox" id="chkSendLLM"> Send to LLM</label>
 	<label title="Compare the live buffers with historical Git versions"><input type="checkbox" id="chkGit" disabled> Git history</label>
 </header>
 <div id="filebars">
@@ -72,7 +72,6 @@
 		<button type="button" id="btnLlmProbe" hidden>Probe</button>
 		<label><input type="checkbox" id="chkFixSource"> Minimal fix source</label>
 		<label><input type="checkbox" id="chkTranslate" checked> Translate, keep style &amp; rhythm</label>
-		<button type="button" id="btnSendLLM" title="Combine prompt + left + right and send to LLM">Send to LLM</button>
 	</div>
 	<textarea id="llmPrompt" rows="4" spellcheck="false" aria-label="LLM prompt"></textarea>
 </section>

@@ -12,7 +12,7 @@ TS.state = {
 	settings: {
 		discrete: true,
 		wrap: true,
-		useLLM: false,
+		sendToLLM: false,
 		llmFixSource: false,
 		llmTranslate: true,
 		llmPrompt: '',
@@ -30,7 +30,12 @@ TS.store = {
 		try { data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { data = null; }
 		if (!data) return { left: '', right: '' };
 		const s = TS.state;
-		if (data.settings) s.settings = { ...s.settings, ...data.settings };
+		if (data.settings) {
+			s.settings = { ...s.settings, ...data.settings };
+			if (data.settings.useLLM !== undefined && data.settings.sendToLLM === undefined)
+				s.settings.sendToLLM = Boolean(data.settings.useLLM);
+			delete s.settings.useLLM;
+		}
 		if (data.lastCopy) s.lastCopy = data.lastCopy;
 		if (data.positions) s.positions = data.positions;
 		if (Number.isInteger(data.activeLine)) s.activeLine = data.activeLine;

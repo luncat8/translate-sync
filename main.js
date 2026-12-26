@@ -421,6 +421,11 @@ function bindKeys() {
 		event.preventDefault();
 		if (event.repeat) return;
 		const which = digit[1] || digit[2];
+		if (state.settings.sendToLLM) {
+			if (which === '1') void sendToLLM('line');
+			else if (which === '2') void sendToLLM('sentence');
+			return;
+		}
 		if (which === '1') doCopy('line');
 		else if (which === '2') doCopy('sentence');
 		else doPaste();
@@ -578,20 +583,20 @@ async function probeCustomLlmServer() {
 	}
 }
 
-async function sendToLLM() {
+async function sendToLLM(kind) {
 	const baseUrl = $('llmServer').value;
 	const model = $('llmModel').value;
 	if (!baseUrl || baseUrl === 'custom') {
 		setStatus('Select a scanned LLM server or probe a custom local URL first.');
 		return;
 	}
-	const kind = state.lastCopy?.kind === 'sentence' && state.lastCopy.line === selectionPoint().line ? 'sentence' : 'line';
 	const formatted = copyOnly(kind);
 	if (formatted === null) return;
 	const parsedIn = core.parseClipboard(formatted);
 	if (!parsedIn) return;
 	const prompt = $('llmPrompt').value;
-	$('btnSendLLM').disabled = true;
+	$('btnCopyLine').disabled = true;
+	$('btnCopySentence').disabled = true;
 	setStatus(`Sending ${kind} at line ${state.lastCopy.line + 1} to LLM...`);
 	try {
 		const result = await TS.llm.chat({ baseUrl, model, prompt, left: parsedIn.left, right: parsedIn.right });
@@ -610,13 +615,24 @@ async function sendToLLM() {
 		$('llmLogPanel').open = true;
 		setStatus(`LLM call failed: ${error.message}`);
 	} finally {
-		$('btnSendLLM').disabled = false;
+		$('btnCopyLine').disabled = false;
+		$('btnCopySentence').disabled = false;
 	}
 }
 
 function syncLlmVisibility(on) {
 	$('llmPanel').hidden = !on;
 	$('llmLogPanel').hidden = !on;
+}
+
+function syncSendMode() {
+	const send = Boolean(state.settings.sendToLLM);
+	$('chkSendLLM').checked = send;
+	$('btnCopyLine').textContent = send ? 'line' : 'Copy line';
+	$('btnCopyLine').title = send ? 'Send line to LLM (Ctrl+1 / Alt+1)' : 'Copy selected line from both sides (Ctrl+1 / Alt+1)';
+	$('btnCopySentence').textContent = send ? 'sentence' : 'Copy sentence';
+	$('btnCopySentence').title = send ? 'Send sentence to LLM (Ctrl+2 / Alt+2)' : 'Copy selected sentence from both sides (Ctrl+2 / Alt+2)';
+	$('btnPaste').hidden = send;
 }
 
 function init() {
