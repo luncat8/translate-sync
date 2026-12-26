@@ -345,6 +345,7 @@ async function runGuiChecks() {
 		row._taL.setSelectionRange(5, 5);
 		row._taL.dispatchEvent(new Event('input', { bubbles: true }));
 		assert(sideText('left', 350) === 'ab' && sideText('left', 351) === 'cd', `split gave "${sideText('left', 350)}"/"${sideText('left', 351)}"`);
+		assert(row._taL.style.height === '22px', `previous line cell height is ${row._taL.style.height} after Enter, expected one row (22px)`);
 		const rowNow = TS.editor.rowEl(351);
 		assert(rowNow, 'row 351 is not rendered after split');
 		assert(rowNow._taL.style.height === '22px', `new line cell height is ${rowNow._taL.style.height}, expected one row (22px)`);

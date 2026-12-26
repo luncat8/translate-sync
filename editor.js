@@ -171,6 +171,7 @@ function removeStaleRows(start, end) {
 
 ed.render = () => {
 	if (!ed.scrollEl) return;
+	const s = curState();
 	if (ed.prefixDirty) rebuildPrefix();
 	const st = ed.scrollEl.scrollTop;
 	const vh = ed.scrollEl.clientHeight || 600;
@@ -186,9 +187,12 @@ ed.render = () => {
 			ed.innerEl.append(rowEl);
 		}
 		updateRow(rowEl, i);
-		if (!curState().settings.wrap) continue;
+		if (!s.settings.wrap) continue;
 		for (const side of ['left', 'right']) {
 			const ta = cellOf(rowEl, side);
+			// A transient value such as the newline before an Enter-split is rendered
+			// would add a phantom row; correction only grows, so never cache that height.
+			if (ta.value !== (s[side].lines[i] ?? '')) continue;
 			if (!ta._needsCheck && document.activeElement !== ta) continue;
 			ta._needsCheck = false;
 			if (ta.scrollHeight > ta.clientHeight + 1 && ta.scrollHeight > ed.heights[side][i]) {

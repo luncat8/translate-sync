@@ -34,8 +34,19 @@ test('span at offset: caret selects its sentence, dot belongs to the preceding o
 	assert.equal(core.spanAtOffset('1.222', 0).text, '1.');
 	assert.equal(core.spanAtOffset('1.222', 5).text, '222');
 	assert.equal(core.spanAtOffset('1.222', 3).index, 1);
-	assert.equal(core.spanAtOffset('a..b', 2).text, 'b');
+	// offset 2 is right after the dot that ends "a.", so it belongs to "a."
+	assert.equal(core.spanAtOffset('a..b', 2).text, 'a.');
 	assert.equal(core.spanAtOffset('...', 1), null);
+});
+
+test('span at offset: caret right after a terminating dot belongs to that sentence', () => {
+	// offset 2 sits right after the dot that ends "b." -> first sentence, not "c."
+	assert.equal(core.spanAtOffset('b.c.d', 2).text, 'b.');
+	assert.equal(core.spanAtOffset('b.c.d', 2).index, 0);
+	// offset 4 sits right after the dot that ends "c." -> second sentence
+	assert.equal(core.spanAtOffset('b.c.d', 4).text, 'c.');
+	// offset 2 in "1.222" is right after "1." -> first sentence
+	assert.equal(core.spanAtOffset('1.222', 2).text, '1.');
 });
 
 test('clipboard format/parse round-trips, order enforced', () => {

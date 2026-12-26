@@ -34,15 +34,15 @@ TS.core = {
 		const spans = TS.core.sentenceSpans(line);
 		if (!spans.length) return null;
 		const at = Math.max(0, Math.min(offset, line.length));
-		const tag = (span) => {
-			span.index = spans.indexOf(span);
-			return span;
-		};
-		for (const span of spans)
-			if (at >= span.start && at < span.end) return tag(span);
-		for (const span of spans)
-			if (span.start > at) return tag(span);
-		return tag(spans[spans.length - 1]);
+		// A caret at a boundary right after a terminating dot (offset == span.end)
+		// belongs to that sentence, not the next one. The first span whose end
+		// reaches the caret therefore selects the terminating sentence.
+		for (const span of spans) {
+			if (at <= span.end) { span.index = spans.indexOf(span); return span; }
+		}
+		const last = spans[spans.length - 1];
+		last.index = spans.length - 1;
+		return last;
 	},
 	formatClipboard(left, right) {
 		return `## left data:\n${left}\n## right data:\n${right}`;
