@@ -13,6 +13,9 @@ ctr1 copy current left and current right 'selected line'.
 ctr2 copy current left and current right 'selected sentence'.
 ctr3 paste text to replace in same place as previous copy position.
 
+Copy sentence - should proper split text by '.' and select according cursor position and corresponding text from other side
+
+
 think about it as translation helper app - it should recreate structure so user can easy paste translation. he copy - pass it to LLM, then paste and fixed source and translation sit on proper place and become in sync.
 
 
@@ -31,8 +34,11 @@ checked by default
 [x] checkbox wrap long lines 
 
 after select line small ico buttons appears in the center, between L R in same Y row, to copy line left or right. click replace line; shift-click insert line and shift below content.
+copy to right/left should pad missing lines if text is shorter. press enter should not cause long row, i mean new line empty cell is 1 row, not 2.
 
 typical editing of both L R text possible - type, new lines, copy-paste should work
+
+
 
 
 make in gui test to easy fill long text to visible scroll, copy and inspect result
@@ -60,7 +66,7 @@ clipboard:
 ## left data:
 222
 ## right data:
-c
+c.
 
 user change clipboard to
 '
