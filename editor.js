@@ -3,7 +3,7 @@
 const LINE_PX = 18;
 const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-const FIXED_W = 46 + 54 + 46;
+const FIXED_W = 46 + 72 + 46;
 const TEXT_PAD_X = 16;
 
 const ed = TS.editor = {
@@ -160,7 +160,10 @@ function createRow(index) {
 	btnToRight.dataset.copyFrom = 'left';
 	btnToRight.title = 'Copy left line to right (replace) · Shift+click inserts';
 	btnToRight.textContent = '⟶';
-	center.append(btnToLeft, btnToRight);
+	const btnLink = document.createElement('button');
+	btnLink.type = 'button';
+	btnLink.className = 'linkBtn';
+	center.append(btnToLeft, btnLink, btnToRight);
 	const cellR = createCell(index, 'right');
 	const gutterR = document.createElement('div');
 	gutterR.className = 'gno right';
@@ -171,6 +174,7 @@ function createRow(index) {
 	rowEl._gR = gutterR;
 	rowEl._cL = cellL;
 	rowEl._cR = cellR;
+	rowEl._link = btnLink;
 	return rowEl;
 }
 
@@ -335,6 +339,7 @@ function updateRow(rowEl, index) {
 		const sentKey = sentSpan ? JSON.stringify([part.side, sentSpan.start, sentSpan.end, text, s.settings.wrap, textWidth(), part.cell._text.scrollLeft]) : '';
 		if (part.cell._sentKey !== sentKey) paintSentHi(part.cell, sentSpan, sentKey);
 	}
+	TS.links.paint(rowEl._link, index);
 }
 
 function removeStaleRows(start, end) {
@@ -818,7 +823,7 @@ ed.init = (scrollEl) => {
 	});
 	ed.scrollEl.addEventListener('keydown', cellKeydown);
 	ed.innerEl.addEventListener('mousedown', (event) => {
-		if (event.target.closest('.cbtn')) event.preventDefault();
+		if (event.target.closest('.cbtn, .linkBtn')) event.preventDefault();
 	});
 	ed.innerEl.addEventListener('pointerdown', gutterPointerDown);
 	window.addEventListener('pointerup', gutterPointerUp);
@@ -834,6 +839,13 @@ ed.init = (scrollEl) => {
 		if (btn) {
 			ed.clearSelection?.();
 			ed.copyLineAcross(btn.dataset.copyFrom, event.shiftKey);
+			return;
+		}
+		const link = event.target.closest('.linkBtn');
+		if (link) {
+			ed.clearSelection?.();
+			TS.links.toggle(Number(link.closest('.row').dataset.idx));
+			ed.render();
 			return;
 		}
 		if (cellAt(event.target)) return;

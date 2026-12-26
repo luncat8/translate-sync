@@ -283,3 +283,12 @@ test('diff uses a coarse middle fallback when its work cap is exceeded', () => {
 	assert.deepEqual(diff.removed.get(3), ['a', 'b', 'c', 'd']);
 	assert.deepEqual(diff.changeRows, [0, 1, 2, 3]);
 });
+
+test('changeRatio is 0 for identical text and grows with the rewritten share', () => {
+	assert.equal(core.changeRatio('same text', 'same text'), 0);
+	const small = core.changeRatio('the quick brown fox jumps', 'the quick red fox jumps');
+	const big = core.changeRatio('the quick brown fox jumps', 'completely different');
+	assert.ok(small > 0 && small < 0.25, `small=${small}`);
+	assert.ok(big > 0.5 && big <= 1, `big=${big}`);
+	assert.equal(core.changeRatio('', 'added'), 1);
+});

@@ -1,5 +1,5 @@
 // owns: pure text logic shared by browser and Node tests
-// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff
+// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change ratio
 const TS = (typeof window !== 'undefined' ? window : globalThis).TS ||= {};
 
 function attachRemoved(result, lines, currentEnd, currentLength) {
@@ -273,6 +273,14 @@ TS.core = {
 		push(currentSegs, 'same', b.slice(bEnd + 1).join(''));
 		push(mergedSegs, 'same', a.slice(aEnd + 1).join(''));
 		return { coarse: false, base: baseSegs, current: currentSegs, merged: mergedSegs };
+	},
+	changeRatio(base, current) {
+		const a = String(base ?? '');
+		const b = String(current ?? '');
+		if (a === b) return 0;
+		let changed = 0;
+		for (const seg of TS.core.wordDiff(a, b).merged) if (seg.kind !== 'same') changed += seg.text.length;
+		return changed / Math.max(1, a.length + b.length);
 	},
 	wrapCount(line, maxWidth, measure) {
 		if (!(maxWidth > 0)) return 1;

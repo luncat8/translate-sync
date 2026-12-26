@@ -201,6 +201,7 @@ async function openSide(side) {
 		state[side].dirty = false;
 		input.value = data.path;
 		fileDir[side] = dirOf(data.path);
+		TS.links.clear();
 		TS.editor.setLines(side, core.splitText(data.text));
 		const saved = TS.store.positionFor(data.path);
 		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: true });
