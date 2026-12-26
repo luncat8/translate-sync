@@ -13,10 +13,21 @@ require('../core.js');
 require('../links.js');
 const links = globalThis.TS.links;
 
-function reset(left, right) {
+function reset(left, right, leftPath = '', rightPath = '') {
 	globalThis.TS.state.left.lines = [...left];
 	globalThis.TS.state.right.lines = [...right];
+	globalThis.TS.state.left.path = leftPath;
+	globalThis.TS.state.right.path = rightPath;
 	links.clear();
+}
+
+function stubStore() {
+	const saved = {};
+	globalThis.TS.store = {
+		linksFor: (key) => saved[key] ?? null,
+		saveLinks: (key, grouped) => { saved[key] = grouped; },
+	};
+	return saved;
 }
 
 function stateAt(index) {
@@ -130,4 +141,54 @@ test('clear drops every accepted pair', () => {
 	links.accept(0);
 	links.clear();
 	assert.equal(stateAt(0).state, 'inert');
+});
+
+test('snapshot groups rights by left and survives a JSON round-trip, __proto__ included', () => {
+	reset(['Cancel', 'Cancel', '__proto__'], ['Annuler', 'Abandonner', 'x']);
+	links.accept(0);
+	links.accept(1);
+	links.accept(2);
+	const parsed = JSON.parse(JSON.stringify(links.snapshot()));
+	assert.deepEqual(parsed.Cancel, ['Annuler', 'Abandonner']);
+	assert.deepEqual(parsed['__proto__'], ['x']);
+	links.clear();
+	links.restore(parsed);
+	assert.ok(links.pairAt('Cancel', 'Abandonner'));
+	assert.ok(links.pairAt('__proto__', 'x'));
+});
+
+test('restore skips malformed entries without throwing', () => {
+	reset(['b'], ['ok']);
+	links.restore(null);
+	links.restore('junk');
+	links.restore({ a: 'nope', b: [1, null, 'ok'], '': ['x'], c: [''] });
+	assert.ok(links.pairAt('b', 'ok'));
+	assert.equal(links.pairAt('a', 'nope'), undefined);
+	assert.equal(links.byLeft.size, 1);
+});
+
+test('mutations persist under the current file pair only', () => {
+	const saved = stubStore();
+	reset(['Cancel'], ['Annuler'], 'a.txt', 'b.txt');
+	links.toggle(0);
+	assert.deepEqual(saved['a.txt\0b.txt'].Cancel, ['Annuler']);
+	links.toggle(0);
+	assert.equal(saved['a.txt\0b.txt'].Cancel, undefined);
+	delete globalThis.TS.store;
+});
+
+test('detach saves and clears; attach restores only the matching context', () => {
+	const saved = stubStore();
+	reset(['Cancel'], ['Annuler'], 'a.txt', 'b.txt');
+	links.accept(0);
+	links.detach();
+	assert.equal(stateAt(0).state, 'inert');
+	assert.deepEqual(saved['a.txt\0b.txt'].Cancel, ['Annuler']);
+	globalThis.TS.state.right.path = 'c.txt';
+	links.attach();
+	assert.equal(stateAt(0).state, 'inert');
+	globalThis.TS.state.right.path = 'b.txt';
+	links.attach();
+	assert.equal(stateAt(0).state, 'linked');
+	delete globalThis.TS.store;
 });

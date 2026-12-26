@@ -42,7 +42,7 @@ getObj().data().action()
 - keep this map updated when ownership changes:
 main.js — owns boot/wiring, file bars, clipboard actions, LLM GUI, GUI test. edit for toolbar, open/save flow, LLM controls, test checks.
 core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation.
-store.js — owns shared state, localStorage persistence, file-API client. edit for settings schema, saved positions.
+store.js — owns shared state, localStorage persistence, file-API client. edit for settings schema, saved positions, translation-memory storage.
 editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, center-copy buttons, history markers.
 links.js — owns accepted-translation string pairs, derived inert/linked/failed state, severity, remote-pair picker. edit for link button states, severity colours, picker candidates, link lifetime.
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.

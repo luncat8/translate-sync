@@ -197,11 +197,12 @@ async function openSide(side) {
 	}
 	try {
 		const data = await TS.api.read(path);
+		TS.links.detach();
 		state[side].path = data.path;
 		state[side].dirty = false;
 		input.value = data.path;
 		fileDir[side] = dirOf(data.path);
-		TS.links.clear();
+		TS.links.attach();
 		TS.editor.setLines(side, core.splitText(data.text));
 		const saved = TS.store.positionFor(data.path);
 		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: true });
@@ -225,7 +226,9 @@ async function saveSide(side) {
 	}
 	try {
 		const data = await TS.api.write(path, core.joinText(state[side].lines));
+		TS.links.detach();
 		state[side].path = path;
+		TS.links.attach();
 		state[side].dirty = false;
 		fileDir[side] = dirOf(path);
 		await refreshFileList(side);
@@ -276,6 +279,7 @@ function fillTestText(force) {
 		return false;
 	TS.editor.setLines('left', makeFixtureLines('left'));
 	TS.editor.setLines('right', makeFixtureLines('right'));
+	TS.links.detach();
 	state.left.path = '';
 	state.right.path = '';
 	state.left.dirty = false;

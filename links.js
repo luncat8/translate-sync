@@ -64,6 +64,45 @@ TS.links = {
 		this.closePicker();
 	},
 
+	contextKey() {
+		const s = TS.state;
+		return s.left.path && s.right.path ? `${s.left.path}\0${s.right.path}` : null;
+	},
+
+	// Null-prototype object: a left string of "__proto__" must stay data, not set a prototype.
+	snapshot() {
+		const grouped = Object.create(null);
+		for (const [left, rights] of this.byLeft) grouped[left] = [...rights.keys()];
+		return grouped;
+	},
+
+	restore(grouped) {
+		if (!grouped || typeof grouped !== 'object' || Array.isArray(grouped)) return;
+		for (const [left, rights] of Object.entries(grouped)) {
+			if (!Array.isArray(rights)) continue;
+			for (const right of rights) {
+				if (typeof right === 'string') this.acceptPair(left, right);
+			}
+		}
+	},
+
+	persist() {
+		const key = this.contextKey();
+		if (key) TS.store?.saveLinks(key, this.snapshot());
+	},
+
+	detach() {
+		this.persist();
+		this.byLeft.clear();
+		this.byRight.clear();
+		this.closePicker();
+	},
+
+	attach() {
+		const key = this.contextKey();
+		if (key) this.restore(TS.store?.linksFor(key));
+	},
+
 	pairAt(left, right) {
 		return this.byLeft.get(left)?.get(right);
 	},
@@ -133,6 +172,7 @@ TS.links = {
 		if (!s.left.lines[index] || !s.right.lines[index]) return;
 		for (const cand of this.candidates(index)) this.removePair(cand.pair);
 		this.accept(index);
+		this.persist();
 	},
 
 	useHere(index, cand) {
@@ -147,10 +187,11 @@ TS.links = {
 		const pair = this.pairAt(left, right);
 		if (pair) {
 			this.removePair(pair);
+			this.persist();
 			return;
 		}
 		if (this.evaluate(index).state !== 'failed') {
-			this.acceptPair(left, right);
+			if (this.acceptPair(left, right)) this.persist();
 			return;
 		}
 		if (shift) this.acceptMine(index);

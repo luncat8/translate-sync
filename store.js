@@ -1,6 +1,7 @@
 // owns: shared state, localStorage persistence, file-API client
-// edit for: settings schema, saved positions, fetch wrappers
+// edit for: settings schema, saved positions, translation-memory storage, fetch wrappers
 const KEY = 'translate-sync/v1';
+const TM_MAX_CONTEXTS = 20;
 
 TS.state = {
 	left: { path: '', lines: [''], dirty: false },
@@ -21,6 +22,7 @@ TS.state = {
 		llmModel: '',
 	},
 	positions: {},
+	translationMemory: {},
 };
 
 let saveTimer = 0;
@@ -34,6 +36,7 @@ TS.store = {
 		if (data.settings) s.settings = { ...s.settings, ...data.settings };
 		if (data.lastCopy) s.lastCopy = data.lastCopy;
 		if (data.positions) s.positions = data.positions;
+		if (data.translationMemory && typeof data.translationMemory === 'object' && !Array.isArray(data.translationMemory)) s.translationMemory = data.translationMemory;
 		if (Number.isInteger(data.activeLine)) s.activeLine = data.activeLine;
 		if (data.activeSide === 'left' || data.activeSide === 'right') s.activeSide = data.activeSide;
 		return { left: data.files?.left?.path || '', right: data.files?.right?.path || '' };
@@ -45,6 +48,7 @@ TS.store = {
 				settings: s.settings,
 				lastCopy: s.lastCopy,
 				positions: s.positions,
+				translationMemory: s.translationMemory,
 				activeLine: s.activeLine,
 				activeSide: s.activeSide,
 				files: { left: { path: s.left.path }, right: { path: s.right.path } },
@@ -63,6 +67,17 @@ TS.store = {
 	},
 	positionFor(path) {
 		return TS.state.positions[path] || null;
+	},
+	linksFor(context) {
+		return TS.state.translationMemory[context] ?? null;
+	},
+	saveLinks(context, grouped) {
+		const memory = TS.state.translationMemory;
+		delete memory[context];
+		if (grouped && Object.keys(grouped).length) memory[context] = grouped;
+		const contexts = Object.keys(memory);
+		for (let i = 0; i + TM_MAX_CONTEXTS < contexts.length; i++) delete memory[contexts[i]];
+		TS.store.saveSoon();
 	},
 };
 
