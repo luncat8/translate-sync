@@ -379,6 +379,7 @@
 		const cell = cellAt(event.target);
 		if (event.button !== 0 || !cell) return;
 		event.preventDefault();
+		ed.endPreview();
 		const side = cell.dataset.side;
 		const point = pointAtClient(event.clientX, event.clientY, side);
 		const previous = ed.selection;

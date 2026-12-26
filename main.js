@@ -421,14 +421,9 @@ function bindKeys() {
 		event.preventDefault();
 		if (event.repeat) return;
 		const which = digit[1] || digit[2];
-		if (state.settings.sendToLLM) {
-			if (which === '1') void sendToLLM('line');
-			else if (which === '2') void sendToLLM('sentence');
-			return;
-		}
-		if (which === '1') doCopy('line');
-		else if (which === '2') doCopy('sentence');
-		else doPaste();
+		if (which === '1') sendOrCopy('line');
+		else if (which === '2') sendOrCopy('sentence');
+		else if (!state.settings.sendToLLM) doPaste();
 	});
 }
 
@@ -625,25 +620,30 @@ function syncLlmVisibility(on) {
 	$('llmLogPanel').hidden = !on;
 }
 
+function sendOrCopy(kind) {
+	if (state.settings.sendToLLM) void sendToLLM(kind);
+	else void doCopy(kind);
+}
+
 function syncSendMode() {
 	const send = Boolean(state.settings.sendToLLM);
 	$('chkSendLLM').checked = send;
 	$('btnCopyLine').textContent = send ? 'line' : 'Copy line';
-	$('btnCopyLine').title = send ? 'Send line to LLM (Ctrl+1 / Alt+1)' : 'Copy selected line from both sides (Ctrl+1 / Alt+1)';
+	$('btnCopyLine').title = send ? 'Send selected line to LLM (Ctrl+1 / Alt+1)' : 'Copy selected line from both sides (Ctrl+1 / Alt+1)';
 	$('btnCopySentence').textContent = send ? 'sentence' : 'Copy sentence';
-	$('btnCopySentence').title = send ? 'Send sentence to LLM (Ctrl+2 / Alt+2)' : 'Copy selected sentence from both sides (Ctrl+2 / Alt+2)';
+	$('btnCopySentence').title = send ? 'Send selected sentence to LLM (Ctrl+2 / Alt+2)' : 'Copy selected sentence from both sides (Ctrl+2 / Alt+2)';
 	$('btnPaste').hidden = send;
+	syncLlmVisibility(send);
 }
 
 function init() {
 	const saved = TS.store.load();
 	$('chkDiscrete').checked = state.settings.discrete;
 	$('chkWrap').checked = state.settings.wrap;
-	$('chkUseLLM').checked = Boolean(state.settings.useLLM);
 	$('chkFixSource').checked = Boolean(state.settings.llmFixSource);
 	$('chkTranslate').checked = state.settings.llmTranslate !== false;
 	$('llmPrompt').value = state.settings.llmPrompt || TS.llm.buildPrompt({ fixSource: state.settings.llmFixSource, translate: state.settings.llmTranslate });
-	syncLlmVisibility(Boolean(state.settings.useLLM));
+	syncSendMode();
 	$('pathL').value = saved.left;
 	$('pathR').value = saved.right;
 	fileDir.left = dirOf(saved.left);
@@ -660,8 +660,8 @@ function init() {
 	bindFileBar('left');
 	bindFileBar('right');
 	bindKeys();
-	$('btnCopyLine').addEventListener('click', () => doCopy('line'));
-	$('btnCopySentence').addEventListener('click', () => doCopy('sentence'));
+	$('btnCopyLine').addEventListener('click', () => sendOrCopy('line'));
+	$('btnCopySentence').addEventListener('click', () => sendOrCopy('sentence'));
 	$('btnPaste').addEventListener('click', () => doPaste());
 	$('btnTest').addEventListener('click', () => { if (fillTestText(false)) runGuiChecks(); });
 	$('chkDiscrete').addEventListener('change', (event) => {
@@ -674,12 +674,11 @@ function init() {
 		TS.store.save();
 		setStatus(`Wrap long lines ${event.target.checked ? 'on' : 'off'}.`);
 	});
-	$('chkUseLLM').addEventListener('change', (event) => {
-		const on = event.target.checked;
-		state.settings.useLLM = on;
-		syncLlmVisibility(on);
+	$('chkSendLLM').addEventListener('change', (event) => {
+		state.settings.sendToLLM = event.target.checked;
+		syncSendMode();
 		TS.store.save();
-		if (on) scanLlmServers();
+		if (state.settings.sendToLLM) scanLlmServers();
 	});
 	$('btnLlmScan').addEventListener('click', () => scanLlmServers());
 	$('btnLlmProbe').addEventListener('click', () => probeCustomLlmServer());
@@ -688,7 +687,6 @@ function init() {
 		event.preventDefault();
 		probeCustomLlmServer();
 	});
-	$('btnSendLLM').addEventListener('click', () => sendToLLM());
 	$('llmServer').addEventListener('change', (event) => {
 		const value = event.target.value;
 		if (value === 'custom') {
@@ -725,7 +723,7 @@ function init() {
 		TS.llm.clearLogs();
 		renderLlmLogs();
 	});
-	scanLlmServers();
+	if (state.settings.sendToLLM) scanLlmServers();
 	$('pasteApply').addEventListener('click', () => {
 		if (applyPasteText($('pasteText').value)) $('pasteDlg').close();
 	});

@@ -89,8 +89,9 @@ function focusCellNow(line, side, offset) {
 	const rowEl = ed.rowsByIdx.get(line);
 	if (!rowEl) return;
 	const ta = cellOf(rowEl, side);
-	ta.focus({ preventScroll: true });
+	// The caret must be placed before focus: focusin reads selectionStart and re-renders the sentence highlight from it.
 	try { ta.setSelectionRange(offset, offset); } catch { /* disconnected or missing: caret restore is best-effort */ }
+	ta.focus({ preventScroll: true });
 	curState().caret[side] = ta.selectionStart ?? offset;
 }
 
@@ -290,7 +291,7 @@ function updateRow(rowEl, index) {
 		part.cell.classList.toggle('diffChanged', changed && !added);
 		part.cell.classList.toggle('diffAdded', added);
 		const titleParts = [];
-		if (!showingPreview && previewable) titleParts.push('Hold line number to preview previous version');
+		if (!showingPreview && previewable) titleParts.push('Click line number to preview previous version');
 		if (removedCount) titleParts.push(`Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`);
 		if (titleParts.length) part.gno.title = titleParts.join('\n');
 		else part.gno.removeAttribute('title');
@@ -428,18 +429,31 @@ ed.setHistory = (side, diff) => {
 	ed.render();
 };
 
-function startPreview(side, index) {
+function previewable(side, index) {
 	const diff = ed.history[side];
-	if (!diff || (diff.pairs?.get(index) === undefined && !diff.added.has(index))) return;
-	ed.clearSelection?.({ render: false });
-	ed.preview = { side, line: index, pair: undefined, current: undefined, segs: null, key: '' };
-	ed.render();
+	return Boolean(diff && (diff.pairs?.get(index) !== undefined || diff.added.has(index)));
 }
 
-function endPreview() {
+// A preview is a view state, not a selection: it stays on its line until the
+// active line moves, a text cell is pressed, or the same line number is clicked again.
+ed.endPreview = () => {
 	if (!ed.preview) return;
 	ed.preview = null;
 	ed.render();
+};
+
+function gutterClick(gno) {
+	const rowEl = gno.closest('.row');
+	const side = gno === rowEl._gL ? 'left' : 'right';
+	const index = Number(rowEl.dataset.idx);
+	const current = ed.preview;
+	const closing = current?.side === side && current.line === index;
+	const opening = !closing && previewable(side, index);
+	ed.clearSelection?.({ render: false });
+	ed.setActive(index, side, { caret: 0, focus: !opening });
+	ed.preview = opening ? { side, line: index, pair: undefined, current: undefined, segs: null, key: '' } : null;
+	ed.render();
+	if (opening) ed.scrollEl.focus({ preventScroll: true });
 }
 
 ed.rowEl = (index) => ed.rowsByIdx.get(index) || null;
@@ -467,6 +481,7 @@ ed.setActive = (line, side, opts = {}) => {
 	const previous = s.activeLine;
 	s.activeLine = Math.max(0, Math.min(line, rowCount() - 1));
 	if (side) s.activeSide = side;
+	if (ed.preview && (ed.preview.line !== s.activeLine || ed.preview.side !== s.activeSide)) ed.preview = null;
 	if (opts.caret !== undefined) s.caret[s.activeSide] = opts.caret;
 	const activeText = s[s.activeSide].lines[s.activeLine] || '';
 	s.caret[s.activeSide] = Math.max(0, Math.min(s.caret[s.activeSide], activeText.length));
@@ -685,15 +700,6 @@ ed.init = (scrollEl) => {
 	ed.innerEl.addEventListener('mousedown', (event) => {
 		if (event.target.closest('.cbtn')) event.preventDefault();
 	});
-	ed.innerEl.addEventListener('pointerdown', (event) => {
-		if (event.button !== 0) return;
-		const gno = event.target instanceof Element ? event.target.closest('.gno') : null;
-		const rowEl = gno?.closest('.row');
-		if (rowEl) startPreview(gno === rowEl._gL ? 'left' : 'right', Number(rowEl.dataset.idx));
-	});
-	window.addEventListener('pointerup', endPreview);
-	window.addEventListener('pointercancel', endPreview);
-	window.addEventListener('blur', endPreview);
 	ed.innerEl.addEventListener('click', (event) => {
 		const btn = event.target.closest('.cbtn');
 		if (btn) {
@@ -703,12 +709,7 @@ ed.init = (scrollEl) => {
 		}
 		if (cellAt(event.target)) return;
 		const gno = event.target.closest('.gno');
-		if (gno) {
-			const rowEl = gno.closest('.row');
-			const side = gno === rowEl._gL ? 'left' : 'right';
-			ed.clearSelection?.();
-			ed.setActive(Number(rowEl.dataset.idx), side, { focus: true, caret: 0 });
-		}
+		if (gno) gutterClick(gno);
 	});
 	ed.innerEl.addEventListener('scroll', (event) => {
 		const target = event.target;
