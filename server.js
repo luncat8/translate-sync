@@ -7,9 +7,17 @@ const path = require('node:path');
 const ROOT = process.env.TS_ROOT ? path.resolve(process.env.TS_ROOT) : __dirname;
 const MAX_BODY = 21 * 1024 * 1024;
 const MAX_FILE = 20 * 1024 * 1024;
-const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'editor.js', 'selection.js', 'main.js']);
+const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'editor.js', 'selection.js', 'llm.js', 'main.js']);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
+const LLM_SERVERS = [
+	{ id: 'unsloth', label: 'Unsloth Desktop', baseUrl: 'http://127.0.0.1:8888/v1' },
+	{ id: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
+	{ id: 'atomic', label: 'Atomic Chat', baseUrl: 'http://127.0.0.1:1337/v1' },
+	{ id: 'kobold', label: 'KoboldCpp', baseUrl: 'http://127.0.0.1:5001/v1' },
+	{ id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1' },
+];
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 function sendJson(res, status, data) {
 	const body = JSON.stringify(data);
@@ -113,12 +121,87 @@ async function handleStatic(res, url) {
 	}
 }
 
+function requestJson(targetUrl, { method = 'GET', body = null, timeout = 450 } = {}) {
+	return new Promise((resolve, reject) => {
+		const url = new URL(targetUrl);
+		const payload = body === null ? null : JSON.stringify(body);
+		const headers = payload === null ? {} : {
+			'content-type': 'application/json',
+			'content-length': Buffer.byteLength(payload),
+		};
+		const req = http.request({
+			hostname: url.hostname,
+			port: url.port || 80,
+			path: url.pathname + url.search,
+			method,
+			headers,
+			timeout,
+		}, (res) => {
+			const chunks = [];
+			res.on('data', (chunk) => chunks.push(chunk));
+			res.on('end', () => {
+				const raw = Buffer.concat(chunks).toString('utf8');
+				let data = null;
+				try { data = JSON.parse(raw); } catch { data = null; }
+				resolve({ status: res.statusCode || 0, data, raw });
+			});
+		});
+		req.on('timeout', () => req.destroy(new Error('timeout')));
+		req.on('error', reject);
+		if (payload !== null) req.write(payload);
+		req.end();
+	});
+}
+
+async function probeLlmServer(entry) {
+	try {
+		const res = await requestJson(`${entry.baseUrl}/models`, { timeout: 450 });
+		if (res.status < 200 || res.status >= 300) return { ...entry, available: false, models: [] };
+		const list = Array.isArray(res.data?.data) ? res.data.data : [];
+		const models = list.map((m) => (typeof m?.id === 'string' ? m.id : String(m?.name || ''))).filter(Boolean);
+		return { ...entry, available: true, models };
+	} catch {
+		return { ...entry, available: false, models: [] };
+	}
+}
+
+async function handleLlmDiscover(res) {
+	const servers = await Promise.all(LLM_SERVERS.map(probeLlmServer));
+	return sendJson(res, 200, { servers });
+}
+
+async function handleLlmChat(req, res) {
+	let body;
+	try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
+	let target;
+	try { target = new URL(`${String(body?.baseUrl || '').replace(/\/+$/, '')}/chat/completions`); } catch {
+		return sendJson(res, 400, { error: 'invalid baseUrl' });
+	}
+	if (target.protocol !== 'http:' || !LOCAL_HOSTS.has(target.hostname))
+		return sendJson(res, 403, { error: 'only local http LLM servers are allowed' });
+	const payload = {
+		model: body.model || undefined,
+		messages: Array.isArray(body.messages) ? body.messages : [],
+		temperature: typeof body.temperature === 'number' ? body.temperature : 0.2,
+	};
+	try {
+		const result = await requestJson(target.href, { method: 'POST', body: payload, timeout: 120000 });
+		if (result.status < 200 || result.status >= 300)
+			return sendJson(res, result.status || 502, result.data || { error: result.raw || 'upstream error' });
+		return sendJson(res, 200, result.data || { raw: result.raw });
+	} catch (error) {
+		return sendJson(res, 502, { error: error.message || 'failed to reach LLM server' });
+	}
+}
+
 const server = http.createServer(async (req, res) => {
 	try {
 		const url = new URL(req.url, 'http://localhost');
 		if (req.method === 'GET' && url.pathname === '/api/list') return await handleList(res, url);
 		if (req.method === 'GET' && url.pathname === '/api/read') return await handleRead(res, url);
 		if (req.method === 'POST' && url.pathname === '/api/write') return await handleWrite(req, res);
+		if (req.method === 'GET' && url.pathname === '/api/llm/discover') return await handleLlmDiscover(res);
+		if (req.method === 'POST' && url.pathname === '/api/llm/chat') return await handleLlmChat(req, res);
 		if (req.method === 'GET') return await handleStatic(res, url);
 		return sendJson(res, 405, { error: 'method not allowed' });
 	} catch (error) {

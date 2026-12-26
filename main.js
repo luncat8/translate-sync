@@ -405,10 +405,125 @@ function bindKeys() {
 	});
 }
 
+let llmServers = [];
+
+function renderLlmLogs() {
+	$('llmLog').textContent = TS.llm.logs.map(TS.llm.formatLogEntry).join('\n\n');
+}
+
+function highlightRow(line) {
+	const row = TS.editor.rowEl(line);
+	if (!row) return;
+	row.classList.remove('changed');
+	void row.offsetWidth;
+	row.classList.add('changed');
+	setTimeout(() => row.classList.remove('changed'), 2500);
+}
+
+function populateLlmModels(baseUrl, preferred) {
+	const select = $('llmModel');
+	select.replaceChildren();
+	const entry = llmServers.find((s) => s.baseUrl === baseUrl);
+	const models = entry?.models || [];
+	if (!models.length) {
+		const opt = document.createElement('option');
+		opt.value = '';
+		opt.textContent = entry?.available ? '(no loaded model)' : '(offline)';
+		select.append(opt);
+		return;
+	}
+	for (const id of models) {
+		const opt = document.createElement('option');
+		opt.value = id;
+		opt.textContent = id;
+		select.append(opt);
+	}
+	select.value = preferred && models.includes(preferred) ? preferred : models[0];
+}
+
+async function scanLlmServers() {
+	const select = $('llmServer');
+	$('btnLlmScan').disabled = true;
+	setStatus('Scanning local LLM servers...');
+	try {
+		llmServers = await TS.llm.discover();
+		select.replaceChildren();
+		for (const s of llmServers) {
+			const opt = document.createElement('option');
+			opt.value = s.baseUrl;
+			const tag = s.available ? (s.models.length ? `${s.models.length} model${s.models.length > 1 ? 's' : ''}` : 'no model') : 'offline';
+			opt.textContent = `${s.label} (${tag})`;
+			select.append(opt);
+		}
+		const picked = TS.llm.pickInitialServer(llmServers, state.settings.llmServer);
+		if (picked) {
+			select.value = picked.baseUrl;
+			state.settings.llmServer = picked.baseUrl;
+			populateLlmModels(picked.baseUrl, state.settings.llmModel);
+			state.settings.llmModel = $('llmModel').value;
+			TS.store.saveSoon();
+			setStatus(`LLM ready: ${picked.label}${state.settings.llmModel ? ` · ${state.settings.llmModel}` : ' (no model loaded)'}`);
+		} else {
+			populateLlmModels(select.value, '');
+			setStatus('No local LLM server responded on default ports.');
+		}
+	} catch (error) {
+		setStatus(`LLM scan failed: ${error.message}`);
+	} finally {
+		$('btnLlmScan').disabled = false;
+	}
+}
+
+async function sendToLLM() {
+	const baseUrl = $('llmServer').value;
+	const model = $('llmModel').value;
+	if (!baseUrl) {
+		setStatus('Select or scan a local LLM server first.');
+		return;
+	}
+	const kind = state.lastCopy?.kind === 'sentence' && state.lastCopy.line === selectionPoint().line ? 'sentence' : 'line';
+	const formatted = copyOnly(kind);
+	if (formatted === null) return;
+	const parsedIn = core.parseClipboard(formatted);
+	if (!parsedIn) return;
+	const prompt = $('llmPrompt').value;
+	$('btnSendLLM').disabled = true;
+	setStatus(`Sending ${kind} at line ${state.lastCopy.line + 1} to LLM...`);
+	try {
+		const result = await TS.llm.chat({ baseUrl, model, prompt, left: parsedIn.left, right: parsedIn.right });
+		TS.llm.addLog({ kind: `chat (${kind} @ line ${state.lastCopy.line + 1})`, url: `${baseUrl}/chat/completions`, model, request: result.request, response: result.response });
+		renderLlmLogs();
+		const cleaned = TS.llm.stripCodeFence(result.text);
+		if (!applyPasteText(cleaned)) {
+			$('llmLogPanel').open = true;
+			setStatus('LLM reply was not in "## left data: / ## right data:" format — see LLM log.');
+			return;
+		}
+		highlightRow(state.lastCopy.line);
+	} catch (error) {
+		TS.llm.addLog({ kind: `error (${kind} @ line ${state.lastCopy.line + 1})`, url: `${baseUrl}/chat/completions`, model, request: error.request, response: error.response, error: error.message });
+		renderLlmLogs();
+		$('llmLogPanel').open = true;
+		setStatus(`LLM call failed: ${error.message}`);
+	} finally {
+		$('btnSendLLM').disabled = false;
+	}
+}
+
+function syncLlmVisibility(on) {
+	$('llmPanel').hidden = !on;
+	$('llmLogPanel').hidden = !on;
+}
+
 function init() {
 	const saved = TS.store.load();
 	$('chkDiscrete').checked = state.settings.discrete;
 	$('chkWrap').checked = state.settings.wrap;
+	$('chkUseLLM').checked = Boolean(state.settings.useLLM);
+	$('chkFixSource').checked = Boolean(state.settings.llmFixSource);
+	$('chkTranslate').checked = state.settings.llmTranslate !== false;
+	$('llmPrompt').value = state.settings.llmPrompt || TS.llm.buildPrompt({ fixSource: state.settings.llmFixSource, translate: state.settings.llmTranslate });
+	syncLlmVisibility(Boolean(state.settings.useLLM));
 	$('pathL').value = saved.left;
 	$('pathR').value = saved.right;
 	fileDir.left = dirOf(saved.left);
@@ -438,6 +553,44 @@ function init() {
 		TS.store.save();
 		setStatus(`Wrap long lines ${event.target.checked ? 'on' : 'off'}.`);
 	});
+	$('chkUseLLM').addEventListener('change', (event) => {
+		const on = event.target.checked;
+		state.settings.useLLM = on;
+		syncLlmVisibility(on);
+		TS.store.save();
+		if (on && !llmServers.length) scanLlmServers();
+	});
+	$('btnLlmScan').addEventListener('click', () => scanLlmServers());
+	$('btnSendLLM').addEventListener('click', () => sendToLLM());
+	$('llmServer').addEventListener('change', (event) => {
+		state.settings.llmServer = event.target.value;
+		populateLlmModels(event.target.value, '');
+		state.settings.llmModel = $('llmModel').value;
+		TS.store.saveSoon();
+	});
+	$('llmModel').addEventListener('change', (event) => {
+		state.settings.llmModel = event.target.value;
+		TS.store.saveSoon();
+	});
+	const refreshPrompt = () => {
+		state.settings.llmFixSource = $('chkFixSource').checked;
+		state.settings.llmTranslate = $('chkTranslate').checked;
+		state.settings.llmPrompt = TS.llm.buildPrompt({ fixSource: state.settings.llmFixSource, translate: state.settings.llmTranslate });
+		$('llmPrompt').value = state.settings.llmPrompt;
+		TS.store.saveSoon();
+	};
+	$('chkFixSource').addEventListener('change', refreshPrompt);
+	$('chkTranslate').addEventListener('change', refreshPrompt);
+	$('llmPrompt').addEventListener('input', (event) => {
+		state.settings.llmPrompt = event.target.value;
+		TS.store.saveSoon();
+	});
+	$('btnClearLlmLog').addEventListener('click', (event) => {
+		event.preventDefault();
+		TS.llm.clearLogs();
+		renderLlmLogs();
+	});
+	if (state.settings.useLLM) scanLlmServers();
 	$('pasteApply').addEventListener('click', () => {
 		if (applyPasteText($('pasteText').value)) $('pasteDlg').close();
 	});

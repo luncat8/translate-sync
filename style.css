@@ -237,6 +237,52 @@ input[type="text"], select {
 	overflow-wrap: anywhere;
 	tab-size: 8;
 }
+#llmPanel {
+	background: #e9edf4;
+	border-bottom: 1px solid #bcc4d1;
+	padding: 6px 10px;
+}
+.llmRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	margin-bottom: 6px;
+}
+#llmPrompt {
+	width: 100%;
+	font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	padding: 4px 6px;
+	border: 1px solid #b9c0cb;
+	border-radius: 4px;
+	background: #fff;
+	resize: vertical;
+}
+.row.changed {
+	background: #d9f7e3;
+	transition: background-color 1.2s ease;
+}
+#llmLogPanel {
+	background: #fff;
+	border-top: 1px solid #bcc4d1;
+}
+#llmLogPanel summary {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 10px;
+	font-size: 12px;
+	cursor: pointer;
+}
+#llmLog {
+	margin: 0;
+	padding: 4px 10px 8px;
+	max-height: 200px;
+	overflow: auto;
+	font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+	white-space: pre-wrap;
+	background: #f8fafc;
+}
 #testPanel {
 	background: #fff;
 	border-top: 1px solid #bcc4d1;

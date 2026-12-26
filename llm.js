@@ -1,0 +1,130 @@
+// owns: LLM server list, prompt builder, API client, and request/response log
+// edit for: default server ports, prompt template, log formatting
+(function (root) {
+	const TS = (root.TS ||= {});
+
+	const SERVERS = [
+		{ id: 'unsloth', label: 'Unsloth Desktop', baseUrl: 'http://127.0.0.1:8888/v1' },
+		{ id: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
+		{ id: 'atomic', label: 'Atomic Chat', baseUrl: 'http://127.0.0.1:1337/v1' },
+		{ id: 'kobold', label: 'KoboldCpp', baseUrl: 'http://127.0.0.1:5001/v1' },
+		{ id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1' },
+	];
+
+	function buildPrompt(opts) {
+		const fixSource = Boolean(opts?.fixSource);
+		const translate = opts?.translate !== false;
+		const rules = [];
+		if (fixSource) rules.push('- Minimal fix in left data only (typos, punctuation marks). Keep meaning unchanged.');
+		else rules.push('- Keep left data unchanged.');
+		if (translate) rules.push('- Translate or update right data from left data, keeping style and rhythm.');
+		else rules.push('- Keep right data unchanged unless needed for alignment.');
+		rules.push('- Return only the two sections below, with no extra commentary or markdown fences.');
+		return [
+			'Task:',
+			...rules,
+			'',
+			'Output format:',
+			'## left data:',
+			'<left text>',
+			'## right data:',
+			'<right text>',
+		].join('\n');
+	}
+
+	function buildUserMessage(prompt, left, right) {
+		const body = `## left data:\n${left}\n## right data:\n${right}`;
+		const head = String(prompt || '').trim();
+		return head ? `${head}\n\n---\n${body}` : body;
+	}
+
+	function extractAssistantText(payload) {
+		if (!payload || typeof payload !== 'object') return '';
+		const choice = payload.choices?.[0];
+		if (typeof choice?.message?.content === 'string') return choice.message.content;
+		if (typeof choice?.text === 'string') return choice.text;
+		return '';
+	}
+
+	function stripCodeFence(text) {
+		const trimmed = String(text || '').trim();
+		const m = /^```[a-zA-Z]*\r?\n([\s\S]*?)\r?\n```$/.exec(trimmed);
+		return m ? m[1] : trimmed;
+	}
+
+	function pickInitialServer(discovered, savedUrl) {
+		const loaded = discovered.find((s) => s.available && s.models.length > 0);
+		if (loaded) return loaded;
+		if (savedUrl) {
+			const prev = discovered.find((s) => s.baseUrl === savedUrl && s.available);
+			if (prev) return prev;
+		}
+		return discovered.find((s) => s.available) || null;
+	}
+
+	const logs = [];
+
+	function formatLogEntry(entry) {
+		const lines = [`[${entry.time}] ${entry.kind}`];
+		if (entry.url) lines.push(`URL: ${entry.url}`);
+		if (entry.model) lines.push(`Model: ${entry.model}`);
+		if (entry.request !== undefined) lines.push('--- SEND ---', typeof entry.request === 'string' ? entry.request : JSON.stringify(entry.request, null, 2));
+		if (entry.response !== undefined) lines.push('--- RECEIVE ---', typeof entry.response === 'string' ? entry.response : JSON.stringify(entry.response, null, 2));
+		if (entry.error) lines.push(`ERROR: ${entry.error}`);
+		return lines.join('\n');
+	}
+
+	async function discover() {
+		const res = await fetch('api/llm/discover');
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) throw new Error(data.error || `discover failed (${res.status})`);
+		return Array.isArray(data.servers) ? data.servers : [];
+	}
+
+	async function chat({ baseUrl, model, prompt, left, right }) {
+		const userMessage = buildUserMessage(prompt, left, right);
+		const requestBody = {
+			baseUrl,
+			model: model || undefined,
+			messages: [{ role: 'user', content: userMessage }],
+			temperature: 0.2,
+		};
+		const res = await fetch('api/llm/chat', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(requestBody),
+		});
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) {
+			const err = new Error(data.error || `LLM request failed (${res.status})`);
+			err.request = requestBody;
+			err.response = data;
+			throw err;
+		}
+		return { request: requestBody, response: data, text: extractAssistantText(data) };
+	}
+
+	TS.llm = {
+		SERVERS,
+		logs,
+		buildPrompt,
+		buildUserMessage,
+		extractAssistantText,
+		stripCodeFence,
+		pickInitialServer,
+		formatLogEntry,
+		discover,
+		chat,
+		addLog(entry) {
+			const item = { time: new Date().toISOString().slice(11, 19), ...entry };
+			logs.unshift(item);
+			if (logs.length > 50) logs.pop();
+			return item;
+		},
+		clearLogs() {
+			logs.length = 0;
+		},
+	};
+
+	if (typeof module !== 'undefined' && module.exports) module.exports = TS.llm;
+})(typeof window !== 'undefined' ? window : globalThis);

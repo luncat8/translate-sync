@@ -9,7 +9,16 @@ TS.state = {
 	activeSide: 'left',
 	caret: { left: 0, right: 0 },
 	lastCopy: null,
-	settings: { discrete: true, wrap: true },
+	settings: {
+		discrete: true,
+		wrap: true,
+		useLLM: false,
+		llmFixSource: false,
+		llmTranslate: true,
+		llmPrompt: '',
+		llmServer: '',
+		llmModel: '',
+	},
 	positions: {},
 };
 
