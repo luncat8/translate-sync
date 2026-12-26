@@ -10,5 +10,8 @@ then after translation paste user want to see highlighted what changes was made 
 
 you may use git, some good dif lib, acorn or write own. think what is better for this.
 
+do not need separate textarea for diff comparison, instead:
+press line number in this mode also preview previous version in place while pressed.
+
 ->
 0.2-git-history-plan.md
