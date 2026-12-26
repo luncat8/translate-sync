@@ -23,6 +23,7 @@ const ed = TS.editor = {
 	ctx: null,
 	mirror: null,
 	history: { left: null, right: null },
+	preview: null,
 	onLinesChange: null,
 };
 
@@ -166,6 +167,25 @@ function createRow(index) {
 	return rowEl;
 }
 
+// Held-gutter preview paints segments only until release; selection is cleared
+// first because painted nodes do not map to current-line offsets.
+function paintPreview(cell, preview) {
+	const nodes = preview.segs.map((seg) => {
+		if (seg.kind !== 'del') return document.createTextNode(seg.text);
+		const span = document.createElement('span');
+		span.className = 'diffDel';
+		span.textContent = seg.text;
+		return span;
+	});
+	cell._text.replaceChildren(...nodes, cell._break);
+	cell._previewKey = preview.key;
+}
+
+function paintCurrent(cell, text) {
+	cell._previewKey = undefined;
+	cell._text.replaceChildren(document.createTextNode(text), cell._break);
+}
+
 function updateRow(rowEl, index) {
 	const s = curState();
 	const height = rowHeightAt(index);
@@ -181,7 +201,27 @@ function updateRow(rowEl, index) {
 		const lines = s[part.side].lines;
 		const text = index < lines.length ? lines[index] : '';
 		part.gno.textContent = index < lines.length ? String(index + 1) : '';
-		if (part.cell._text.firstChild.nodeValue !== text) {
+		const diff = ed.history[part.side];
+		const changed = Boolean(diff?.changed.has(index));
+		const added = Boolean(diff?.added.has(index));
+		const removed = diff?.removed.get(index);
+		const removedCount = removed?.length || 0;
+		const pairBase = diff?.pairs?.get(index);
+		const previewable = pairBase !== undefined || added;
+		const preview = ed.preview;
+		const showingPreview = Boolean(preview && preview.side === part.side && preview.line === index && previewable);
+		if (showingPreview) {
+			if (preview.segs === null || preview.pair !== pairBase || preview.current !== text) {
+				preview.pair = pairBase;
+				preview.current = text;
+				preview.segs = pairBase !== undefined ? TS.core.wordDiff(pairBase, text).base : [];
+				preview.key = JSON.stringify([part.side, index, pairBase ?? null, text]);
+			}
+			if (part.cell._previewKey !== preview.key) paintPreview(part.cell, preview);
+		} else if (part.cell._previewKey !== undefined) {
+			paintCurrent(part.cell, text);
+			part.ta._needsCheck = true;
+		} else if (part.cell._text.firstChild.nodeValue !== text) {
 			part.cell._text.firstChild.nodeValue = text;
 			part.ta._needsCheck = true;
 		}
@@ -189,27 +229,26 @@ function updateRow(rowEl, index) {
 			part.ta.value = text;
 			part.ta._needsCheck = true;
 		}
-		const ownHeight = `${sideHeight(part.side, index)}px`;
+		const ownPx = sideHeight(part.side, index);
+		const previewPx = showingPreview && s.settings.wrap && textWidth() > 0
+			? TS.core.wrapCount(pairBase ?? '', textWidth(), measure) * LINE_PX + PAD_Y : ownPx;
 		part.cell.style.transform = top;
 		part.cell.style.height = `${height}px`;
-		part.cell._text.style.height = ownHeight;
-		part.ta.style.height = ownHeight;
+		part.cell._text.style.height = `${previewPx}px`;
+		part.ta.style.height = `${ownPx}px`;
 		part.ta.tabIndex = index === s.activeLine && s.activeSide === part.side ? 0 : -1;
 		part.cell.classList.toggle('missing', index >= lines.length);
 		part.cell.classList.toggle('activeCell', index === s.activeLine && s.activeSide === part.side);
-		const diff = ed.history[part.side];
-		const changed = Boolean(diff?.changed.has(index));
-		const added = Boolean(diff?.added.has(index));
-		const removed = diff?.removed.get(index);
-		const removedCount = removed?.length || 0;
+		part.cell.classList.toggle('previewing', showingPreview);
+		part.cell.classList.toggle('previewAdded', showingPreview && pairBase === undefined);
+		part.gno.classList.toggle('previewing', showingPreview);
 		part.gno.classList.toggle('diffChanged', changed && !added);
 		part.gno.classList.toggle('diffAdded', added);
 		part.gno.classList.toggle('diffRemoved', removedCount > 0);
 		part.cell.classList.toggle('diffChanged', changed && !added);
 		part.cell.classList.toggle('diffAdded', added);
-		const pairBase = diff?.pairs?.get(index);
 		const titleParts = [];
-		if (pairBase !== undefined) titleParts.push(`Was: ${pairBase}`);
+		if (!showingPreview && previewable) titleParts.push('Hold line number to preview previous version');
 		if (removedCount) titleParts.push(`Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`);
 		if (titleParts.length) part.gno.title = titleParts.join('\n');
 		else part.gno.removeAttribute('title');
@@ -343,6 +382,20 @@ ed.setHistory = (side, diff) => {
 	ed.history[side] = diff;
 	ed.render();
 };
+
+function startPreview(side, index) {
+	const diff = ed.history[side];
+	if (!diff || (diff.pairs?.get(index) === undefined && !diff.added.has(index))) return;
+	ed.clearSelection?.({ render: false });
+	ed.preview = { side, line: index, pair: undefined, current: undefined, segs: null, key: '' };
+	ed.render();
+}
+
+function endPreview() {
+	if (!ed.preview) return;
+	ed.preview = null;
+	ed.render();
+}
 
 ed.rowEl = (index) => ed.rowsByIdx.get(index) || null;
 ed.cell = (side, index) => ed.rowsByIdx.has(index) ? paneCell(ed.rowsByIdx.get(index), side) : null;
@@ -587,6 +640,15 @@ ed.init = (scrollEl) => {
 	ed.innerEl.addEventListener('mousedown', (event) => {
 		if (event.target.closest('.cbtn')) event.preventDefault();
 	});
+	ed.innerEl.addEventListener('pointerdown', (event) => {
+		if (event.button !== 0) return;
+		const gno = event.target instanceof Element ? event.target.closest('.gno') : null;
+		const rowEl = gno?.closest('.row');
+		if (rowEl) startPreview(gno === rowEl._gL ? 'left' : 'right', Number(rowEl.dataset.idx));
+	});
+	window.addEventListener('pointerup', endPreview);
+	window.addEventListener('pointercancel', endPreview);
+	window.addEventListener('blur', endPreview);
 	ed.innerEl.addEventListener('click', (event) => {
 		const btn = event.target.closest('.cbtn');
 		if (btn) {

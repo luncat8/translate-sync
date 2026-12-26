@@ -93,27 +93,10 @@ input[type="text"], select {
 	color: #657186;
 	font-size: 11px;
 }
-.diffInspector {
-	flex: 1 1 100%;
-	max-height: 120px;
-	overflow: auto;
-	padding: 4px 6px;
-	border: 1px solid #b9c0cb;
-	border-radius: 4px;
-	background: #fff;
-	font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
-	white-space: pre-wrap;
-	word-break: break-word;
-}
-.diffInspector[hidden] {
-	display: none;
-}
 .diffDel {
 	background: #ffd9d9;
+	color: #991b1b;
 	text-decoration: line-through;
-}
-.diffAdd {
-	background: #cdeccd;
 }
 .sideLabel {
 	font-weight: 600;
@@ -228,6 +211,29 @@ input[type="text"], select {
 }
 .cell:focus-within .text { color: transparent; }
 .cell:focus-within textarea { color: inherit; }
+.cell.previewing {
+	z-index: 3;
+}
+.cell.previewing .text,
+.cell.previewing:focus-within .text {
+	overflow: visible;
+	background: #dbeafe;
+	color: #1e3a8a;
+}
+.cell.previewing textarea,
+.cell.previewing:focus-within textarea {
+	color: transparent;
+	caret-color: transparent;
+}
+.cell.previewing.previewAdded .text::after {
+	content: "— added line, no previous version";
+	color: #2563eb;
+}
+.row .gno.previewing {
+	background: #bfdbfe;
+	color: #1e3a8a;
+	font-weight: 700;
+}
 .cell .text::selection, .cell textarea::selection {
 	background: #a8caff;
 	color: #1c2430;

@@ -1,5 +1,5 @@
 // owns: browser Git history controls, per-session cache and diff recomputation
-// edit for: revision selectors, change navigation, diff inspector and save/commit wiring
+// edit for: revision selectors, change navigation and save/commit wiring
 (() => {
 	const $ = (id) => document.getElementById(id);
 	const panels = {
@@ -40,54 +40,6 @@
 		const disabled = !enabled || !panel.selected || !rows?.length;
 		element(side, 'prev').disabled = disabled;
 		element(side, 'next').disabled = disabled;
-		renderInspector(side);
-	}
-
-	function appendInspectorLine(box, prefix, segments, markKind, markClass) {
-		const div = document.createElement('div');
-		div.append(document.createTextNode(prefix));
-		for (const seg of segments) {
-			if (seg.kind === markKind) {
-				const span = document.createElement('span');
-				span.className = markClass;
-				span.textContent = seg.text;
-				div.append(span);
-			} else div.append(document.createTextNode(seg.text));
-		}
-		box.append(div);
-	}
-
-	function appendPlainLine(box, text) {
-		const div = document.createElement('div');
-		div.textContent = text;
-		box.append(div);
-	}
-
-	// The editor keeps one text node per cell for selection; word-level detail lives here instead.
-	function renderInspector(side) {
-		const box = element(side, 'diff');
-		if (!box) return;
-		const panel = panels[side];
-		const diff = panel.diff;
-		const line = TS.state.activeLine;
-		box.replaceChildren();
-		box.hidden = true;
-		if (!enabled || !panel.selected || !diff) return;
-		const pairBase = diff.pairs?.get(line);
-		const removed = diff.removed.get(line) || [];
-		const changed = Boolean(diff.changed.has(line));
-		if (!changed && !removed.length) return;
-		if (pairBase !== undefined) {
-			const segments = TS.core.wordDiff(pairBase, TS.state[side].lines[line] ?? '');
-			appendInspectorLine(box, '− ', segments.base, 'del', 'diffDel');
-			appendInspectorLine(box, '+ ', segments.current, 'add', 'diffAdd');
-		} else if (diff.added.has(line)) {
-			appendPlainLine(box, `+ ${TS.state[side].lines[line] ?? ''}`);
-		} else if (changed) {
-			appendPlainLine(box, `Changed (large region — word highlight unavailable): ${TS.state[side].lines[line] ?? ''}`);
-		}
-		for (const text of removed) appendPlainLine(box, `− ${text}`);
-		box.hidden = box.childElementCount === 0;
 	}
 
 	function updateControls() {
