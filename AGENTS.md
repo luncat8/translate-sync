@@ -41,9 +41,10 @@ getObj().data().action()
 
 - keep this map updated when ownership changes:
 main.js — owns boot/wiring, file bars, clipboard actions, GUI test. edit for toolbar, open/save flow, test checks.
-core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, wrap estimation.
+core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation.
 store.js — owns shared state, localStorage persistence, file-API client. edit for settings schema, saved positions.
-editor.js — owns virtualized paired renderer, cell editing, scrolling/selection. edit for row heights, caret navigation, center-copy buttons.
+editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, center-copy buttons.
+selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
 server.js — owns Node stdlib static serving + file API. edit for endpoints, path confinement, atomic writes.
 style.css — owns all presentation. edit for layout and row/gutter/center styling.
 tests/ — node --test pure-logic tests for core.js.

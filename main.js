@@ -15,8 +15,8 @@ function sideText(side, index) {
 
 function selectionPoint() {
 	const ta = document.activeElement;
-	if (ta instanceof HTMLTextAreaElement && ta.dataset.side && ta.closest('.row'))
-		return { side: ta.dataset.side, line: Number(ta.closest('.row').dataset.idx), offset: ta.selectionStart ?? 0 };
+	const cell = ta instanceof HTMLTextAreaElement ? ta.closest('.cell') : null;
+	if (cell) return { side: ta.dataset.side, line: Number(cell.dataset.idx), offset: ta.selectionStart ?? 0 };
 	return { side: state.activeSide, line: state.activeLine, offset: state.caret[state.activeSide] };
 }
 
@@ -352,6 +352,38 @@ async function runGuiChecks() {
 		rowNow._taL.setSelectionRange(0, 0);
 		rowNow._taL.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
 		assert(sideText('left', 350) === 'abcd', `merge gave "${sideText('left', 350)}"`);
+	});
+	await check('multi-line selection stays in one pane and includes empty lines', async () => {
+		TS.editor.setLineText('left', 350, 'alpha');
+		TS.editor.setLineText('left', 351, 'middle');
+		TS.editor.setLineText('left', 352, 'gamma');
+		TS.editor.setLineText('right', 351, 'other pane');
+		TS.editor.selectRange('left', { line: 350, offset: 2 }, { line: 352, offset: 3 });
+		const selection = window.getSelection();
+		assert(TS.editor.selectedText() === 'pha\nmiddle\ngam', `selected ${JSON.stringify(TS.editor.selectedText())}`);
+		if (selection?.setBaseAndExtent) assert(selection.toString() === 'pha\nmiddle\ngam', `native selection is ${JSON.stringify(selection.toString())}`);
+		TS.editor.setLineText('left', 351, '');
+		TS.editor.selectRange('left', { line: 350, offset: 2 }, { line: 352, offset: 3 });
+		assert(TS.editor.selectedText() === 'pha\n\ngam', `selected ${JSON.stringify(TS.editor.selectedText())}`);
+		if (selection?.setBaseAndExtent) assert(selection.toString() === 'pha\n\ngam', `native selection is ${JSON.stringify(selection.toString())}`);
+		TS.editor.clearSelection();
+	});
+	await check('multi-line selection replacement keeps surrounding text', async () => {
+		TS.editor.setLineText('left', 350, 'alpha');
+		TS.editor.setLineText('left', 351, 'middle');
+		TS.editor.setLineText('left', 352, 'gamma');
+		TS.editor.selectRange('left', { line: 352, offset: 3 }, { line: 350, offset: 2 });
+		assert(TS.editor.replaceSelection('X\nY'), 'selection replacement was rejected');
+		assert(sideText('left', 350) === 'alX' && sideText('left', 351) === 'Yma', `replacement gave "${sideText('left', 350)}"/"${sideText('left', 351)}"`);
+		assert(document.activeElement === TS.editor.rowEl(351)?._taL, 'replacement did not restore the editing caret');
+	});
+	await check('virtualized selection pins endpoints and copies unmounted lines', async () => {
+		const last = state.left.lines.length - 1;
+		TS.editor.selectRange('left', { line: 0, offset: 0 }, { line: last, offset: sideText('left', last).length });
+		assert(TS.editor.rowEl(0) && TS.editor.rowEl(last), 'selection endpoints were not mounted');
+		assert(TS.editor.selectedText() === core.joinText(state.left.lines), 'selection omitted unmounted lines');
+		assert(TS.editor.rowsByIdx.size < state.left.lines.length, 'selection rendered the whole file');
+		TS.editor.clearSelection();
 	});
 	fillTestText(true);
 	$('testResults').textContent = results.join('\n');

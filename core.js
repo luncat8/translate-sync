@@ -1,5 +1,5 @@
 // owns: pure text logic shared by browser and Node tests
-// edit for: sentence spans, clipboard format, paste rules, wrap estimation
+// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation
 const TS = (typeof window !== 'undefined' ? window : globalThis).TS ||= {};
 
 TS.core = {
@@ -91,6 +91,36 @@ TS.core = {
 		if (!lastCopy) return lines.slice();
 		if (lastCopy.kind === 'sentence') return TS.core.replaceSentence(lines, lastCopy.line, lastCopy.seg ?? 0, sideText);
 		return TS.core.replaceLine(lines, lastCopy.line, sideText);
+	},
+	comparePoints(a, b) {
+		return a.line - b.line || a.offset - b.offset;
+	},
+	orderedSelection(anchor, focus) {
+		return TS.core.comparePoints(anchor, focus) <= 0 ? { start: anchor, end: focus } : { start: focus, end: anchor };
+	},
+	selectionText(lines, anchor, focus) {
+		const { start, end } = TS.core.orderedSelection(anchor, focus);
+		const first = lines[start.line] ?? '';
+		if (start.line === end.line) return first.slice(start.offset, end.offset);
+		const parts = [first.slice(start.offset)];
+		for (let i = start.line + 1; i < end.line; i++) parts.push(lines[i] ?? '');
+		parts.push((lines[end.line] ?? '').slice(0, end.offset));
+		return parts.join('\n');
+	},
+	replaceSelection(lines, anchor, focus, text) {
+		const { start, end } = TS.core.orderedSelection(anchor, focus);
+		if (text === '' && (start.line >= lines.length || start.line === end.line && start.offset === end.offset)) return { lines, caret: start };
+		const first = lines[start.line] ?? '';
+		const last = lines[end.line] ?? '';
+		const parts = String(text).split(/\r\n|\r|\n/);
+		const lastPart = parts.length - 1;
+		const caret = { line: start.line + lastPart, offset: lastPart ? parts[lastPart].length : start.offset + parts[0].length };
+		parts[0] = first.slice(0, start.offset) + parts[0];
+		parts[lastPart] += last.slice(end.offset);
+		const out = lines.slice();
+		while (out.length < start.line) out.push('');
+		out.splice(start.line, end.line - start.line + 1, ...parts);
+		return { lines: out, caret };
 	},
 	wrapCount(line, maxWidth, measure) {
 		if (!(maxWidth > 0)) return 1;

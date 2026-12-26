@@ -83,10 +83,32 @@ input[type="text"], select {
 	overflow-x: hidden;
 	position: relative;
 	background: #fff;
+	outline: none;
 }
 #inner {
 	position: relative;
 	width: 100%;
+}
+.rowLayer, .pane {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+}
+.rowLayer {
+	left: 0;
+	right: 0;
+	pointer-events: none;
+}
+.pane {
+	z-index: 1;
+}
+.pane.left {
+	left: 46px;
+	right: calc(50% + 27px);
+}
+.pane.right {
+	left: calc(50% + 27px);
+	right: 46px;
 }
 .row {
 	position: absolute;
@@ -110,25 +132,33 @@ input[type="text"], select {
 	background: #f4f6f9;
 	user-select: none;
 	cursor: pointer;
+	pointer-events: auto;
 }
+.gno.left { grid-column: 1; }
+.gno.right { grid-column: 5; }
 .row.selected .gno {
 	background: #2563eb;
 	color: #fff;
 	font-weight: 700;
 }
 .cell {
-	display: flex;
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
 	min-width: 0;
-	align-items: flex-start;
 }
 .cell.activeCell {
 	background: #fffdf2;
 }
-.cell.missing textarea {
+.cell.missing .text {
 	background: repeating-linear-gradient(-45deg, #fff 0 6px, #fafbfc 6px 12px);
 }
-.cell textarea {
-	flex: 1;
+.cell .text, .cell textarea {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
 	min-width: 0;
 	border: 0;
 	outline: none;
@@ -139,14 +169,42 @@ input[type="text"], select {
 	margin: 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+	tab-size: 8;
 	background: transparent;
 	color: inherit;
 }
-#scroll.nowrap .cell textarea {
+.cell .text {
+	cursor: text;
+	user-select: text;
+	pointer-events: none;
+}
+.cell textarea {
+	z-index: 1;
+	pointer-events: auto;
+	color: transparent;
+	caret-color: #1c2430;
+}
+.cell:focus-within .text { color: transparent; }
+.cell:focus-within textarea { color: inherit; }
+.cell .text::selection, .cell textarea::selection {
+	background: #a8caff;
+	color: #1c2430;
+}
+.line-break {
+	position: absolute;
+	width: 0;
+	height: 0;
+	white-space: pre;
+	font-size: 0;
+	line-height: 0;
+}
+#scroll.nowrap .cell .text, #scroll.nowrap .cell textarea {
 	white-space: pre;
 	overflow-x: auto;
+	scrollbar-width: none;
 }
 .center {
+	grid-column: 3;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -154,6 +212,7 @@ input[type="text"], select {
 	background: #f4f6f9;
 	border-left: 1px solid #edf0f4;
 	border-right: 1px solid #edf0f4;
+	pointer-events: auto;
 }
 .cbtn {
 	opacity: 0;
@@ -176,6 +235,7 @@ input[type="text"], select {
 	pointer-events: none;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+	tab-size: 8;
 }
 #testPanel {
 	background: #fff;

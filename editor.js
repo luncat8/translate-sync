@@ -1,4 +1,4 @@
-// owns: virtualized paired renderer, cell editing, scrolling/selection
+// owns: virtualized paired renderer, native cell editing and scrolling
 // edit for: row heights, caret navigation, split/merge, center-copy buttons
 const LINE_PX = 18;
 const PAD_Y = 4;
@@ -9,7 +9,10 @@ const TEXT_PAD_X = 16;
 const ed = TS.editor = {
 	scrollEl: null,
 	innerEl: null,
+	rowLayer: null,
+	panes: { left: null, right: null },
 	rowsByIdx: new Map(),
+	selection: null,
 	heights: { left: [], right: [] },
 	prefix: [0],
 	prefixDirty: true,
@@ -75,8 +78,11 @@ function rowTop(index) { return ed.prefixDirty ? (rebuildPrefix(), ed.prefix[ind
 function rowHeightAt(index) { return rowTop(index + 1) - rowTop(index); }
 
 function cellOf(rowEl, side) { return side === 'left' ? rowEl._taL : rowEl._taR; }
+function paneCell(rowEl, side) { return side === 'left' ? rowEl._cL : rowEl._cR; }
+function cellAt(target) { return target instanceof Element ? target.closest('.cell') : null; }
 
 function focusCellNow(line, side, offset) {
+	if (ed.selection) ed.clearSelection?.({ render: false });
 	const rowEl = ed.rowsByIdx.get(line);
 	if (!rowEl) return;
 	const ta = cellOf(rowEl, side);
@@ -85,21 +91,51 @@ function focusCellNow(line, side, offset) {
 	curState().caret[side] = ta.selectionStart ?? offset;
 }
 
+function createCell(index, side) {
+	const cell = document.createElement('div');
+	cell.className = 'cell';
+	cell.dataset.idx = String(index);
+	cell.dataset.side = side;
+	const text = document.createElement('div');
+	text.className = 'text';
+	text.setAttribute('aria-hidden', 'true');
+	text.append(document.createTextNode(''));
+	const lineBreak = document.createElement('span');
+	lineBreak.className = 'line-break';
+	lineBreak.textContent = '\n';
+	text.append(lineBreak);
+	const ta = document.createElement('textarea');
+	ta.dataset.side = side;
+	ta.rows = 1;
+	ta.spellcheck = false;
+	ta.autocomplete = 'off';
+	ta.tabIndex = -1;
+	ta.setAttribute('aria-label', `${side === 'left' ? 'Left' : 'Right'} line ${index + 1}`);
+	ta.wrap = curState().settings.wrap ? 'soft' : 'off';
+	cell.append(text, ta);
+	cell._text = text;
+	cell._break = lineBreak;
+	cell._ta = ta;
+	return cell;
+}
+
+function insertCell(pane, cell) {
+	const index = Number(cell.dataset.idx);
+	const last = pane.lastElementChild;
+	if (!last || Number(last.dataset.idx) < index) { pane.append(cell); return; }
+	for (const next of pane.children) {
+		if (Number(next.dataset.idx) > index) { pane.insertBefore(cell, next); return; }
+	}
+	pane.append(cell);
+}
+
 function createRow(index) {
 	const rowEl = document.createElement('div');
 	rowEl.className = 'row';
 	rowEl.dataset.idx = String(index);
 	const gutterL = document.createElement('div');
-	gutterL.className = 'gno';
-	const cellL = document.createElement('div');
-	cellL.className = 'cell';
-	const taL = document.createElement('textarea');
-	taL.dataset.side = 'left';
-	taL.rows = 1;
-	taL.spellcheck = false;
-	taL.autocomplete = 'off';
-	taL.wrap = curState().settings.wrap ? 'soft' : 'off';
-	cellL.append(taL);
+	gutterL.className = 'gno left';
+	const cellL = createCell(index, 'left');
 	const center = document.createElement('div');
 	center.className = 'center';
 	const btnToLeft = document.createElement('button');
@@ -115,20 +151,12 @@ function createRow(index) {
 	btnToRight.title = 'Copy left line to right (replace) · Shift+click inserts';
 	btnToRight.textContent = '⟶';
 	center.append(btnToLeft, btnToRight);
-	const cellR = document.createElement('div');
-	cellR.className = 'cell';
-	const taR = document.createElement('textarea');
-	taR.dataset.side = 'right';
-	taR.rows = 1;
-	taR.spellcheck = false;
-	taR.autocomplete = 'off';
-	taR.wrap = curState().settings.wrap ? 'soft' : 'off';
-	cellR.append(taR);
+	const cellR = createCell(index, 'right');
 	const gutterR = document.createElement('div');
-	gutterR.className = 'gno';
-	rowEl.append(gutterL, cellL, center, cellR, gutterR);
-	rowEl._taL = taL;
-	rowEl._taR = taR;
+	gutterR.className = 'gno right';
+	rowEl.append(gutterL, center, gutterR);
+	rowEl._taL = cellL._ta;
+	rowEl._taR = cellR._ta;
 	rowEl._gL = gutterL;
 	rowEl._gR = gutterR;
 	rowEl._cL = cellL;
@@ -139,7 +167,8 @@ function createRow(index) {
 function updateRow(rowEl, index) {
 	const s = curState();
 	const height = rowHeightAt(index);
-	rowEl.style.transform = `translateY(${rowTop(index)}px)`;
+	const top = `translateY(${rowTop(index)}px)`;
+	rowEl.style.transform = top;
 	rowEl.style.height = `${height}px`;
 	rowEl.classList.toggle('selected', index === s.activeLine);
 	const sides = [
@@ -150,28 +179,66 @@ function updateRow(rowEl, index) {
 		const lines = s[part.side].lines;
 		const text = index < lines.length ? lines[index] : '';
 		part.gno.textContent = index < lines.length ? String(index + 1) : '';
-		if (document.activeElement !== part.ta && part.ta.value !== text) {
+		if (part.cell._text.firstChild.nodeValue !== text) {
+			part.cell._text.firstChild.nodeValue = text;
+			part.ta._needsCheck = true;
+		}
+		if (part.ta.value !== text && !part.ta._composing) {
 			part.ta.value = text;
 			part.ta._needsCheck = true;
 		}
-		part.ta.style.height = `${sideHeight(part.side, index)}px`;
+		const ownHeight = `${sideHeight(part.side, index)}px`;
+		part.cell.style.transform = top;
+		part.cell.style.height = `${height}px`;
+		part.cell._text.style.height = ownHeight;
+		part.ta.style.height = ownHeight;
+		part.ta.tabIndex = index === s.activeLine && s.activeSide === part.side ? 0 : -1;
 		part.cell.classList.toggle('missing', index >= lines.length);
 		part.cell.classList.toggle('activeCell', index === s.activeLine && s.activeSide === part.side);
 	}
 }
 
 function removeStaleRows(start, end) {
-	for (const [index, rowEl] of [...ed.rowsByIdx]) {
+	for (const [index, rowEl] of ed.rowsByIdx) {
 		if (index >= start && index <= end) continue;
-		if (rowEl.contains(document.activeElement)) ed.pendingFocus = { line: curState().activeLine, side: curState().activeSide, offset: curState().caret[curState().activeSide] };
+		if (ed.selection && (index === ed.selection.anchor.line || index === ed.selection.focus.line)) continue;
+		if (document.activeElement === rowEl._taL || document.activeElement === rowEl._taR)
+			ed.pendingFocus = { line: curState().activeLine, side: curState().activeSide, offset: curState().caret[curState().activeSide] };
 		rowEl.remove();
+		rowEl._cL.remove();
+		rowEl._cR.remove();
 		ed.rowsByIdx.delete(index);
 	}
 }
 
+function renderRow(index) {
+	let rowEl = ed.rowsByIdx.get(index);
+	if (!rowEl) {
+		rowEl = createRow(index);
+		ed.rowsByIdx.set(index, rowEl);
+		ed.rowLayer.append(rowEl);
+		insertCell(ed.panes.left, rowEl._cL);
+		insertCell(ed.panes.right, rowEl._cR);
+	}
+	updateRow(rowEl, index);
+	if (!curState().settings.wrap) return false;
+	let corrected = false;
+	for (const side of ['left', 'right']) {
+		const ta = cellOf(rowEl, side);
+		// Only committed text can grow the cache; an Enter-split's transient value must not.
+		if (ta.value !== (curState()[side].lines[index] ?? '')) continue;
+		if (!ta._needsCheck && document.activeElement !== ta) continue;
+		ta._needsCheck = false;
+		if (ta.scrollHeight > ta.clientHeight + 1 && ta.scrollHeight > ed.heights[side][index]) {
+			ed.heights[side][index] = ta.scrollHeight;
+			corrected = true;
+		}
+	}
+	return corrected;
+}
+
 ed.render = () => {
 	if (!ed.scrollEl) return;
-	const s = curState();
 	if (ed.prefixDirty) rebuildPrefix();
 	const st = ed.scrollEl.scrollTop;
 	const vh = ed.scrollEl.clientHeight || 600;
@@ -179,27 +246,11 @@ ed.render = () => {
 	const end = findLineAt(st + vh * 2);
 	removeStaleRows(start, end);
 	let corrected = false;
-	for (let i = start; i <= end; i++) {
-		let rowEl = ed.rowsByIdx.get(i);
-		if (!rowEl) {
-			rowEl = createRow(i);
-			ed.rowsByIdx.set(i, rowEl);
-			ed.innerEl.append(rowEl);
-		}
-		updateRow(rowEl, i);
-		if (!s.settings.wrap) continue;
-		for (const side of ['left', 'right']) {
-			const ta = cellOf(rowEl, side);
-			// A transient value such as the newline before an Enter-split is rendered
-			// would add a phantom row; correction only grows, so never cache that height.
-			if (ta.value !== (s[side].lines[i] ?? '')) continue;
-			if (!ta._needsCheck && document.activeElement !== ta) continue;
-			ta._needsCheck = false;
-			if (ta.scrollHeight > ta.clientHeight + 1 && ta.scrollHeight > ed.heights[side][i]) {
-				ed.heights[side][i] = ta.scrollHeight;
-				corrected = true;
-			}
-		}
+	for (let i = start; i <= end; i++) if (renderRow(i)) corrected = true;
+	if (ed.selection) {
+		const { anchor, focus } = ed.selection;
+		if (anchor.line < start || anchor.line > end) if (renderRow(anchor.line)) corrected = true;
+		if (focus.line !== anchor.line && (focus.line < start || focus.line > end)) if (renderRow(focus.line)) corrected = true;
 	}
 	if (corrected) {
 		ed.prefixDirty = true;
@@ -211,6 +262,7 @@ ed.render = () => {
 		ed.pendingFocus = null;
 		focusCellNow(pending.line, pending.side, pending.offset);
 	}
+	ed.syncSelection?.();
 };
 
 ed.queueRender = () => {
@@ -220,6 +272,7 @@ ed.queueRender = () => {
 };
 
 ed.setLines = (side, lines) => {
+	if (ed.selection?.side === side) ed.clearSelection?.({ render: false });
 	curState()[side].lines = lines;
 	ed.heights[side] = new Array(lines.length);
 	ed.prefixDirty = true;
@@ -233,6 +286,7 @@ ed.spliceLines = (side, index, deleteCount, parts) => {
 };
 
 ed.setLineText = (side, index, text) => {
+	if (ed.selection?.side === side) ed.clearSelection?.({ render: false });
 	if (index >= curState()[side].lines.length) {
 		ed.setLines(side, TS.core.replaceLine(curState()[side].lines, index, text));
 		return;
@@ -259,6 +313,7 @@ ed.setWrap = (wrap) => {
 };
 
 ed.rowEl = (index) => ed.rowsByIdx.get(index) || null;
+ed.cell = (side, index) => ed.rowsByIdx.has(index) ? paneCell(ed.rowsByIdx.get(index), side) : null;
 ed.totalHeight = () => { if (ed.prefixDirty) rebuildPrefix(); return ed.prefix[rowCount()]; };
 
 ed.scrollToLine = (line) => {
@@ -279,15 +334,21 @@ ed.ensureVisible = (line) => {
 
 ed.setActive = (line, side, opts = {}) => {
 	const s = curState();
+	const previous = s.activeLine;
 	s.activeLine = Math.max(0, Math.min(line, rowCount() - 1));
 	if (side) s.activeSide = side;
 	if (opts.caret !== undefined) s.caret[s.activeSide] = opts.caret;
 	const activeText = s[s.activeSide].lines[s.activeLine] || '';
 	s.caret[s.activeSide] = Math.max(0, Math.min(s.caret[s.activeSide], activeText.length));
 	if (opts.scroll) ed.ensureVisible(s.activeLine);
-	ed.render();
+	if (opts.render === false) {
+		const old = ed.rowsByIdx.get(previous);
+		const current = ed.rowsByIdx.get(s.activeLine);
+		if (old) updateRow(old, previous);
+		if (current && current !== old) updateRow(current, s.activeLine);
+	} else ed.render();
 	if (opts.focus) focusCellNow(s.activeLine, s.activeSide, s.caret[s.activeSide]);
-	ed.onActiveChange?.();
+	if (opts.notify !== false) ed.onActiveChange?.();
 };
 
 ed.focusCell = (line, side, offset) => {
@@ -327,10 +388,10 @@ function caretAtVisualEdge(ta, up) {
 }
 
 function syncFromTextarea(ta) {
-	const rowEl = ta.closest('.row');
-	if (!rowEl) return;
+	const cell = cellAt(ta);
+	if (!cell) return;
 	const side = ta.dataset.side;
-	const index = Number(rowEl.dataset.idx);
+	const index = Number(cell.dataset.idx);
 	const s = curState();
 	const value = ta.value;
 	if (index > s[side].lines.length) {
@@ -367,12 +428,13 @@ function syncFromTextarea(ta) {
 }
 
 function cellKeydown(event) {
+	if (ed.selectionKeydown?.(event)) return;
 	const ta = event.target;
 	if (!(ta instanceof HTMLTextAreaElement)) return;
-	const rowEl = ta.closest('.row');
-	if (!rowEl) return;
+	const cell = cellAt(ta);
+	if (!cell) return;
 	const side = ta.dataset.side;
-	const index = Number(rowEl.dataset.idx);
+	const index = Number(cell.dataset.idx);
 	const s = curState();
 	if (event.key === 'Tab') {
 		event.preventDefault();
@@ -418,6 +480,7 @@ function cellKeydown(event) {
 }
 
 function clampActiveToView() {
+	if (ed.selection) return;
 	const s = curState();
 	const vh = ed.scrollEl.clientHeight || 600;
 	const top = findLineAt(ed.scrollEl.scrollTop);
@@ -430,12 +493,21 @@ function clampActiveToView() {
 	ed.onActiveChange?.();
 }
 
+ed.clampActiveToView = clampActiveToView;
 let resizeTimer = 0;
 
 ed.init = (scrollEl) => {
 	ed.scrollEl = scrollEl;
+	scrollEl.tabIndex = -1;
 	ed.innerEl = document.createElement('div');
 	ed.innerEl.id = 'inner';
+	ed.rowLayer = document.createElement('div');
+	ed.rowLayer.className = 'rowLayer';
+	ed.panes.left = document.createElement('div');
+	ed.panes.left.className = 'pane left';
+	ed.panes.right = document.createElement('div');
+	ed.panes.right.className = 'pane right';
+	ed.innerEl.append(ed.rowLayer, ed.panes.left, ed.panes.right);
 	scrollEl.append(ed.innerEl);
 	ed.scrollEl.classList.toggle('nowrap', !curState().settings.wrap);
 	ed.ctx = document.createElement('canvas').getContext('2d');
@@ -463,44 +535,54 @@ ed.init = (scrollEl) => {
 	ed.innerEl.addEventListener('focusin', (event) => {
 		const ta = event.target;
 		if (!(ta instanceof HTMLTextAreaElement)) return;
-		const rowEl = ta.closest('.row');
-		if (!rowEl) return;
-		ed.setActive(Number(rowEl.dataset.idx), ta.dataset.side, { caret: ta.selectionStart ?? 0 });
+		const cell = cellAt(ta);
+		if (!cell) return;
+		ed.setActive(Number(cell.dataset.idx), ta.dataset.side, { caret: ta.selectionStart ?? 0 });
 	});
 	ed.innerEl.addEventListener('input', (event) => {
 		if (event.isComposing) return;
 		if (event.target instanceof HTMLTextAreaElement) syncFromTextarea(event.target);
 	});
-	ed.innerEl.addEventListener('compositionend', (event) => {
-		if (event.target instanceof HTMLTextAreaElement) syncFromTextarea(event.target);
+	ed.innerEl.addEventListener('compositionstart', (event) => {
+		if (event.target instanceof HTMLTextAreaElement) event.target._composing = true;
 	});
-	ed.innerEl.addEventListener('keydown', cellKeydown);
+	ed.innerEl.addEventListener('compositionend', (event) => {
+		if (!(event.target instanceof HTMLTextAreaElement)) return;
+		event.target._composing = false;
+		syncFromTextarea(event.target);
+	});
+	ed.scrollEl.addEventListener('keydown', cellKeydown);
 	ed.innerEl.addEventListener('mousedown', (event) => {
 		if (event.target.closest('.cbtn')) event.preventDefault();
 	});
 	ed.innerEl.addEventListener('click', (event) => {
 		const btn = event.target.closest('.cbtn');
 		if (btn) {
+			ed.clearSelection?.();
 			ed.copyLineAcross(btn.dataset.copyFrom, event.shiftKey);
 			return;
 		}
-		const ta = event.target;
-		if (ta instanceof HTMLTextAreaElement) {
-			const rowEl = ta.closest('.row');
-			if (rowEl) ed.setActive(Number(rowEl.dataset.idx), ta.dataset.side, { caret: ta.selectionStart ?? 0 });
-			return;
-		}
+		if (cellAt(event.target)) return;
 		const gno = event.target.closest('.gno');
 		if (gno) {
 			const rowEl = gno.closest('.row');
 			const side = gno === rowEl._gL ? 'left' : 'right';
+			ed.clearSelection?.();
 			ed.setActive(Number(rowEl.dataset.idx), side, { focus: true, caret: 0 });
 		}
 	});
+	ed.innerEl.addEventListener('scroll', (event) => {
+		const target = event.target;
+		const cell = cellAt(target);
+		if (!cell) return;
+		const other = target === cell._text ? cell._ta : target === cell._ta ? cell._text : null;
+		if (other && other.scrollLeft !== target.scrollLeft) other.scrollLeft = target.scrollLeft;
+	}, true);
 	document.addEventListener('selectionchange', () => {
 		const ta = document.activeElement;
 		if (ta instanceof HTMLTextAreaElement && ed.innerEl.contains(ta))
 			curState().caret[ta.dataset.side] = ta.selectionStart ?? 0;
 	});
+	ed.initSelection?.();
 	ed.render();
 };

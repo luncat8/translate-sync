@@ -1,5 +1,5 @@
 // owns: pure-logic tests for core.js (run: node --test tests/)
-// edit for: sentence, clipboard, paste, and wrap cases
+// edit for: sentence, clipboard, paste, selection and wrap cases
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const core = require('../core.js');
@@ -92,6 +92,45 @@ test('sentence paste replaces the whole dot-terminated segment and splits multi-
 	const copy = { kind: 'sentence', line: 0, seg: 1 };
 	assert.deepEqual(core.applyPaste(['a.b.c'], copy, 'x\ny'), ['a.x', 'yc']);
 	assert.deepEqual(core.applyPaste(['a.b.c'], copy, 'x.'), ['a.x.c']);
+});
+
+test('selection text handles partial, backward, empty and missing lines', () => {
+	const lines = ['alpha', '', 'gamma', 'delta'];
+	const a = { line: 0, offset: 2 };
+	const b = { line: 2, offset: 3 };
+	assert.deepEqual(core.orderedSelection(b, a), { start: a, end: b });
+	assert.equal(core.selectionText(lines, a, b), 'pha\n\ngam');
+	assert.equal(core.selectionText(lines, b, a), 'pha\n\ngam');
+	assert.equal(core.selectionText(lines, { line: 0, offset: 5 }, { line: 1, offset: 0 }), '\n');
+	assert.equal(core.selectionText(lines, { line: 1, offset: 0 }, { line: 2, offset: 0 }), '\n');
+	assert.equal(core.selectionText(lines, { line: 3, offset: 2 }, { line: 5, offset: 0 }), 'lta\n\n');
+	assert.equal(core.selectionText(lines, { line: 0, offset: 1 }, { line: 0, offset: 4 }), 'lph');
+});
+
+test('selection replacement preserves both ends and reports the caret', () => {
+	const lines = ['alpha', '', 'gamma', 'delta'];
+	const a = { line: 0, offset: 2 };
+	const b = { line: 2, offset: 3 };
+	assert.deepEqual(core.replaceSelection(lines, b, a, 'X\r\nY'), {
+		lines: ['alX', 'Yma', 'delta'], caret: { line: 1, offset: 1 },
+	});
+	assert.deepEqual(core.replaceSelection(lines, a, b, ''), {
+		lines: ['alma', 'delta'], caret: { line: 0, offset: 2 },
+	});
+	assert.deepEqual(core.replaceSelection(['abc'], { line: 0, offset: 1 }, { line: 0, offset: 2 }, 'xy'), {
+		lines: ['axyc'], caret: { line: 0, offset: 3 },
+	});
+	assert.deepEqual(lines, ['alpha', '', 'gamma', 'delta']);
+});
+
+test('selection replacement pads missing rows only when inserting text', () => {
+	const lines = ['a'];
+	const a = { line: 3, offset: 0 };
+	assert.deepEqual(core.replaceSelection(lines, a, a, ''), { lines, caret: a });
+	assert.deepEqual(core.replaceSelection(lines, a, { line: 4, offset: 0 }, ''), { lines, caret: a });
+	assert.deepEqual(core.replaceSelection(lines, a, a, 'x'), {
+		lines: ['a', '', '', 'x'], caret: { line: 3, offset: 1 },
+	});
 });
 
 test('wrap count with a fake 10px-per-char measurer', () => {
