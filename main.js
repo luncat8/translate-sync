@@ -165,6 +165,12 @@ async function refreshFileList(side) {
 	try {
 		const data = await TS.api.list(fileDir[side]);
 		select.replaceChildren();
+		// a placeholder must absorb the browser's auto-selected first option,
+		// else picking the first real entry (dir:.. inside a folder) fires no change event
+		const here = document.createElement('option');
+		here.value = '';
+		here.hidden = true;
+		select.append(here);
 		if (fileDir[side]) {
 			const up = document.createElement('option');
 			up.value = 'dir:..';
@@ -358,6 +364,13 @@ async function runGuiChecks() {
 		assert(TS.editor.preview?.mode === 'diff', 'plain press did not switch back to the diff');
 		press(false);
 		assert(TS.editor.preview === null, 'second plain click did not close the preview');
+		press(false);
+		assert(TS.editor.preview?.pinned, 'click did not pin the diff again');
+		assert(TS.editor.isPreviewCell(row._cL) && !TS.editor.isPreviewCell(row._cR), 'pinned preview does not own its cell');
+		gno.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 9 }));
+		TS.editor.gutterPress.at -= 1000;
+		gno.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 9 }));
+		assert(TS.editor.preview === null, 'long press did not return to the current line');
 		assert(row._taL.value === 'the new fox', 'preview changed the buffer');
 		TS.editor.setHistory('left', null);
 	});

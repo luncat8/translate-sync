@@ -246,6 +246,11 @@ input[type="text"], select {
 .cell.previewing:focus-within textarea {
 	color: transparent;
 	caret-color: transparent;
+	pointer-events: none;
+}
+.cell.previewing .text {
+	pointer-events: auto;
+	user-select: text;
 }
 .cell.previewing.previewBase .text,
 .cell.previewing.previewBase:focus-within .text {

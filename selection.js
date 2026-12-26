@@ -377,7 +377,7 @@
 
 	function pointerDown(event) {
 		const cell = cellAt(event.target);
-		if (event.button !== 0 || !cell) return;
+		if (event.button !== 0 || !cell || ed.isPreviewCell(cell)) return;
 		event.preventDefault();
 		ed.endPreview();
 		const side = cell.dataset.side;
@@ -454,6 +454,8 @@
 			if (pointer || syncing) return;
 			const selection = nativeSelection();
 			if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+			const previewCell = nodeCell(selection.anchorNode);
+			if (previewCell && ed.isPreviewCell(previewCell)) return;
 			const a = nodePoint(selection.anchorNode, selection.anchorOffset);
 			const f = nodePoint(selection.focusNode, selection.focusOffset);
 			const side = nodeCell(selection.anchorNode)?.dataset.side;

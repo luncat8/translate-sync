@@ -314,12 +314,12 @@ function updateRow(rowEl, index) {
 		part.cell.classList.toggle('diffAdded', added);
 		const titleParts = [];
 		if (showingPreview) {
-			const closer = preview.pinned ? 'click line number again to close' : 'release to return to current';
+			const closer = preview.pinned ? 'click line number again to close · text can be selected' : 'click to pin · long press to return to current';
 			titleParts.push(preview.mode === 'diff'
 				? `Inline diff vs previous version — ${closer} · Shift+click: previous version plain`
 				: `Previous version — ${closer} · Shift+click: inline diff`);
 		}
-		else if (canPreview) titleParts.push('Hold line number to compare with previous version · Shift+hold: previous version plain · click to pin');
+		else if (canPreview) titleParts.push('Click line number to compare with previous version (pins until next click) · Shift+click: previous version plain · long press: return to current');
 		else if (diff?.coarse && changed && !added) titleParts.push('Changed — too large for a word-level comparison');
 		if (removedCount) titleParts.push(`Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`);
 		if (titleParts.length) part.gno.title = titleParts.join('\n');
@@ -481,6 +481,9 @@ ed.endPreview = () => {
 	ed.render();
 };
 
+// A pinned preview owns its cell: presses there select the historical text natively instead of the current text.
+ed.isPreviewCell = (cell) => Boolean(ed.preview?.pinned && cell.dataset.side === ed.preview.side && Number(cell.closest('.row')?.dataset.idx) === ed.preview.line);
+
 function closePreviewToCell(side, index) {
 	ed.preview = null;
 	ed.clearSelection?.({ render: false });
@@ -496,8 +499,8 @@ function gutterOf(target) {
 }
 
 // Press shows the preview at once: plain = inline diff, Shift = previous
-// version plain. A quick click pins it; holding past the threshold, or
-// releasing off the gutter, peeks only and lands the caret on that line.
+// version plain. A quick click pins it until the next click; a long press, or
+// releasing off the gutter, returns to the current line.
 function gutterPointerDown(event) {
 	if (event.button !== 0 && event.pointerType === 'mouse') return;
 	const hit = gutterOf(event.target);
