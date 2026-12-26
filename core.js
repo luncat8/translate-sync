@@ -2,6 +2,33 @@
 // edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation
 const TS = (typeof window !== 'undefined' ? window : globalThis).TS ||= {};
 
+function attachRemoved(result, lines, currentEnd, currentLength) {
+	if (!lines.length) return;
+	const attach = currentLength ? Math.min(currentEnd, currentLength - 1) : 0;
+	const target = result.removed.get(attach) || [];
+	for (const line of lines) target.push(line);
+	result.removed.set(attach, target);
+}
+
+function applyDiffHunk(a, b, aStart, aEnd, bStart, bEnd, offset, currentLength, result) {
+	const baseCount = aEnd - aStart;
+	const currentCount = bEnd - bStart;
+	const paired = Math.min(baseCount, currentCount);
+	for (let i = 0; i < paired; i++) result.changed.add(offset + bStart + i);
+	for (let i = paired; i < currentCount; i++) {
+		result.changed.add(offset + bStart + i);
+		result.added.add(offset + bStart + i);
+	}
+	if (baseCount > paired) attachRemoved(result, a.slice(aStart + paired, aEnd), offset + bEnd, currentLength);
+}
+
+function finishDiff(result) {
+	const rows = new Set(result.changed);
+	for (const index of result.removed.keys()) rows.add(index);
+	result.changeRows = [...rows].sort((a, b) => a - b);
+	return result;
+}
+
 TS.core = {
 	splitText(text) {
 		return String(text ?? '').split(/\r\n|\r|\n/);
@@ -122,6 +149,60 @@ TS.core = {
 		while (out.length < start.line) out.push('');
 		out.splice(start.line, end.line - start.line + 1, ...parts);
 		return { lines: out, caret };
+	},
+	diffLines(base, current, options = {}) {
+		const a = base || [];
+		const b = current || [];
+		const result = { changed: new Set(), added: new Set(), removed: new Map(), coarse: false };
+		let prefix = 0;
+		while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+		let aEnd = a.length - 1;
+		let bEnd = b.length - 1;
+		while (aEnd >= prefix && bEnd >= prefix && a[aEnd] === b[bEnd]) {
+			aEnd--;
+			bEnd--;
+		}
+		const aMiddle = a.slice(prefix, aEnd + 1);
+		const bMiddle = b.slice(prefix, bEnd + 1);
+		const cap = Number.isFinite(options?.maxCells) ? Math.max(1, options.maxCells) : 4000000;
+		if (aMiddle.length * bMiddle.length > cap) {
+			result.coarse = true;
+			for (let i = 0; i < bMiddle.length; i++) result.changed.add(prefix + i);
+			attachRemoved(result, aMiddle, prefix + bMiddle.length, b.length);
+			return finishDiff(result);
+		}
+		const n = aMiddle.length;
+		const m = bMiddle.length;
+		const width = m + 1;
+		const table = new Uint32Array((n + 1) * width);
+		for (let i = n - 1; i >= 0; i--) {
+			for (let j = m - 1; j >= 0; j--) {
+				const at = i * width + j;
+				table[at] = aMiddle[i] === bMiddle[j]
+					? table[(i + 1) * width + j + 1] + 1
+					: Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+			}
+		}
+		let i = 0;
+		let j = 0;
+		let aHunk = 0;
+		let bHunk = 0;
+		while (i < n && j < m) {
+			if (aMiddle[i] === bMiddle[j]) {
+				if (i > aHunk || j > bHunk)
+					applyDiffHunk(aMiddle, bMiddle, aHunk, i, bHunk, j, prefix, b.length, result);
+				i++;
+				j++;
+				aHunk = i;
+				bHunk = j;
+				continue;
+			}
+			if (table[(i + 1) * width + j] >= table[i * width + j + 1]) i++;
+			else j++;
+		}
+		if (aHunk < n || bHunk < m)
+			applyDiffHunk(aMiddle, bMiddle, aHunk, n, bHunk, m, prefix, b.length, result);
+		return finishDiff(result);
 	},
 	wrapCount(line, maxWidth, measure) {
 		if (!(maxWidth > 0)) return 1;

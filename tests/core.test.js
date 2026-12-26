@@ -148,3 +148,53 @@ test('expandTabs pads to the next tab stop', () => {
 	assert.equal(core.expandTabs('a\tb'), 'a       b');
 	assert.equal(core.expandTabs('\tx'), '        x');
 });
+
+test('diff marks identical lines and a one-line edit', () => {
+	const same = core.diffLines(['a', 'b'], ['a', 'b']);
+	assert.equal(same.changed.size, 0);
+	assert.equal(same.added.size, 0);
+	assert.equal(same.removed.size, 0);
+	assert.deepEqual(same.changeRows, []);
+	const edited = core.diffLines(['a', 'b', 'c'], ['a', 'B', 'c']);
+	assert.deepEqual([...edited.changed], [1]);
+	assert.deepEqual([...edited.added], []);
+	assert.deepEqual(edited.changeRows, [1]);
+	assert.equal(edited.coarse, false);
+});
+
+test('diff distinguishes inserted current lines', () => {
+	const diff = core.diffLines(['a', 'c'], ['a', 'b', 'c']);
+	assert.deepEqual([...diff.changed], [1]);
+	assert.deepEqual([...diff.added], [1]);
+	assert.deepEqual(diff.changeRows, [1]);
+	assert.equal(diff.removed.size, 0);
+});
+
+test('diff attaches removed text to the following current row', () => {
+	const diff = core.diffLines(['start', 'old 1', 'old 2', 'middle', 'end'], ['start', 'middle', 'end']);
+	assert.equal(diff.changed.size, 0);
+	assert.deepEqual(diff.removed.get(1), ['old 1', 'old 2']);
+	assert.deepEqual(diff.changeRows, [1]);
+	const eof = core.diffLines(['a', 'b'], ['a']);
+	assert.deepEqual(eof.removed.get(0), ['b']);
+	assert.deepEqual(eof.changeRows, [0]);
+});
+
+test('diff handles multiple changed rows and empty inputs', () => {
+	const diff = core.diffLines(['a', 'b', 'c', 'd'], ['a', 'B', 'x', 'd']);
+	assert.deepEqual([...diff.changed], [1, 2]);
+	assert.deepEqual(diff.changeRows, [1, 2]);
+	assert.equal(core.diffLines([], []).changeRows.length, 0);
+	const inserted = core.diffLines([], ['a']);
+	assert.deepEqual([...inserted.added], [0]);
+	const removed = core.diffLines(['a'], []);
+	assert.deepEqual(removed.removed.get(0), ['a']);
+});
+
+test('diff uses a coarse middle fallback when its work cap is exceeded', () => {
+	const diff = core.diffLines(['a', 'b', 'c', 'd'], ['w', 'x', 'y', 'z'], { maxCells: 3 });
+	assert.equal(diff.coarse, true);
+	assert.deepEqual([...diff.changed], [0, 1, 2, 3]);
+	assert.deepEqual(diff.removed.get(3), ['a', 'b', 'c', 'd']);
+	assert.deepEqual(diff.changeRows, [0, 1, 2, 3]);
+});
