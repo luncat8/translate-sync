@@ -93,6 +93,19 @@ input[type="text"], select {
 	color: #657186;
 	font-size: 11px;
 }
+.commitRow {
+	flex: 1 1 100%;
+	display: flex;
+	gap: 4px;
+	align-items: center;
+}
+.commitRow[hidden] {
+	display: none;
+}
+.commitRow input {
+	flex: 1;
+	min-width: 0;
+}
 .diffDel {
 	background: #ffd9d9;
 	color: #991b1b;

@@ -51,6 +51,9 @@
 			element(side, 'init').hidden = !(enabled && gitStatus?.git && !gitStatus.repo);
 			element(side, 'history').disabled = !repo || !hasPath || panel.loading || panel.busy;
 			element(side, 'commit').disabled = !repo || !hasPath || panel.loading || panel.busy;
+			element(side, 'commitMsg').disabled = panel.loading || panel.busy;
+			element(side, 'commitGo').disabled = panel.loading || panel.busy;
+			element(side, 'commitX').disabled = panel.loading || panel.busy;
 			let message = '';
 			if (enabled && !gitStatus) message = 'Checking Git…';
 			else if (enabled && !gitStatus.git) message = 'Git is unavailable';
@@ -87,6 +90,7 @@
 		panel.error = '';
 		clearDiff(side);
 		setOptions(side);
+		closeCommitRow(side);
 		updateControls();
 	}
 
@@ -245,12 +249,24 @@
 		updateNav(side);
 	}
 
+	function openCommitRow(side) {
+		element(side, 'commitRow').hidden = false;
+		const input = element(side, 'commitMsg');
+		input.value = `translate-sync: ${currentPath(side)}`;
+		input.focus();
+		input.select();
+	}
+
+	function closeCommitRow(side) {
+		element(side, 'commitRow').hidden = true;
+	}
+
 	async function commit(side) {
 		const panel = panels[side];
 		const path = currentPath(side);
 		if (!enabled || !gitStatus?.repo || !path || panel.busy) return;
-		const message = prompt('Commit message', `translate-sync: ${path}`);
-		if (!message?.trim()) return;
+		const message = element(side, 'commitMsg').value;
+		if (!message?.trim()) { element(side, 'commitMsg').focus(); return; }
 		const text = TS.core.joinText(TS.state[side].lines);
 		panel.busy = true;
 		panel.token++;
@@ -258,6 +274,7 @@
 		updateControls();
 		try {
 			const result = await TS.api.gitCommit(path, message, text);
+			closeCommitRow(side);
 			const samePath = currentPath(side) === path;
 			const unchanged = samePath && TS.core.joinText(TS.state[side].lines) === text;
 			if (unchanged) TS.state[side].dirty = false;
@@ -293,7 +310,13 @@
 		TS.editor.onLinesChange = linesChanged;
 		for (const side of ['left', 'right']) {
 			element(side, 'history').addEventListener('change', (event) => void selectRevision(side, event.target.value));
-			element(side, 'commit').addEventListener('click', () => void commit(side));
+			element(side, 'commit').addEventListener('click', () => openCommitRow(side));
+			element(side, 'commitGo').addEventListener('click', () => void commit(side));
+			element(side, 'commitX').addEventListener('click', () => closeCommitRow(side));
+			element(side, 'commitMsg').addEventListener('keydown', (event) => {
+				if (event.key === 'Enter') void commit(side);
+				else if (event.key === 'Escape') closeCommitRow(side);
+			});
 			element(side, 'prev').addEventListener('click', () => navigate(side, -1));
 			element(side, 'next').addEventListener('click', () => navigate(side, 1));
 			element(side, 'init').addEventListener('click', () => void initRepository());
