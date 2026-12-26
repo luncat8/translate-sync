@@ -1,5 +1,5 @@
-// owns: static serving and the root-confined file API (Node stdlib only)
-// edit for: endpoints, path confinement, atomic writes
+// owns: static serving, root-confined file API and local LLM proxy (Node stdlib only)
+// edit for: endpoints, path confinement, atomic writes, LLM discovery
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,6 +16,10 @@ const LLM_SERVERS = [
 	{ id: 'atomic', label: 'Atomic Chat', baseUrl: 'http://127.0.0.1:1337/v1' },
 	{ id: 'kobold', label: 'KoboldCpp', baseUrl: 'http://127.0.0.1:5001/v1' },
 	{ id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1' },
+	{ id: 'ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1' },
+	{ id: 'vllm', label: 'vLLM', baseUrl: 'http://127.0.0.1:8000/v1' },
+	{ id: 'oobabooga', label: 'Text Generation WebUI', baseUrl: 'http://127.0.0.1:5000/v1' },
+	{ id: 'gpt4all', label: 'GPT4All', baseUrl: 'http://127.0.0.1:4891/v1' },
 ];
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
@@ -130,7 +134,7 @@ function requestJson(targetUrl, { method = 'GET', body = null, timeout = 450 } =
 			'content-length': Buffer.byteLength(payload),
 		};
 		const req = http.request({
-			hostname: url.hostname,
+			hostname: url.hostname.replace(/^\[|\]$/g, ''),
 			port: url.port || 80,
 			path: url.pathname + url.search,
 			method,
@@ -153,36 +157,96 @@ function requestJson(targetUrl, { method = 'GET', body = null, timeout = 450 } =
 	});
 }
 
-async function probeLlmServer(entry) {
+const PROBE_TIMEOUT = 1500;
+
+function parseModelList(data) {
+	const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+	return list
+		.map((model) => typeof model === 'string' ? model : model?.id || model?.name || model?.model || '')
+		.filter(Boolean);
+}
+
+function localLlmUrl(baseUrl, endpoint) {
+	const target = new URL(`${String(baseUrl || '').replace(/\/+$/, '')}/${endpoint}`);
+	const hostname = target.hostname.replace(/^\[|\]$/g, '');
+	if (target.protocol !== 'http:' || !LOCAL_HOSTS.has(hostname)) {
+		const error = new Error('only local http LLM servers are allowed');
+		error.status = 403;
+		throw error;
+	}
+	return target;
+}
+
+function checkedBaseUrl(value) {
+	const baseUrl = String(value || '').trim().replace(/\/+$/, '');
+	try { localLlmUrl(baseUrl, 'models'); } catch (error) {
+		if (!error.status) error.status = 400;
+		throw error;
+	}
+	return baseUrl;
+}
+
+// Some local servers listen only on IPv6 or only on the localhost name.
+function hostVariants(baseUrl) {
+	const url = new URL(baseUrl);
+	if (url.hostname !== '127.0.0.1') return [baseUrl];
+	const alternate = new URL(baseUrl);
+	alternate.hostname = 'localhost';
+	return [baseUrl, alternate.toString().replace(/\/+$/, '')];
+}
+
+async function probeAt(baseUrl) {
 	try {
-		const res = await requestJson(`${entry.baseUrl}/models`, { timeout: 450 });
-		if (res.status < 200 || res.status >= 300) return { ...entry, available: false, models: [] };
-		const list = Array.isArray(res.data?.data) ? res.data.data : [];
-		const models = list.map((m) => (typeof m?.id === 'string' ? m.id : String(m?.name || ''))).filter(Boolean);
-		return { ...entry, available: true, models };
+		const res = await requestJson(`${baseUrl}/models`, { timeout: PROBE_TIMEOUT });
+		if (res.status < 200 || res.status >= 300 || !res.data || typeof res.data !== 'object') return { available: false, models: [] };
+		return { available: true, models: parseModelList(res.data) };
 	} catch {
-		return { ...entry, available: false, models: [] };
+		return { available: false, models: [] };
 	}
 }
 
+async function probeLlmServer(entry, fallbackHosts = true) {
+	const candidates = fallbackHosts ? hostVariants(entry.baseUrl) : [entry.baseUrl];
+	for (const baseUrl of candidates) {
+		const result = await probeAt(baseUrl);
+		if (result.available) return { ...entry, ...result, baseUrl };
+	}
+	return { ...entry, available: false, models: [] };
+}
+
+async function probeCustom(baseUrl) {
+	return probeLlmServer({ id: 'custom', label: 'Custom', baseUrl }, false);
+}
+
 async function handleLlmDiscover(res) {
-	const servers = await Promise.all(LLM_SERVERS.map(probeLlmServer));
+	const servers = await Promise.all(LLM_SERVERS.map((entry) => probeLlmServer(entry)));
 	return sendJson(res, 200, { servers });
+}
+
+async function handleLlmProbe(req, res) {
+	let body;
+	try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
+	let baseUrl;
+	try { baseUrl = checkedBaseUrl(body?.baseUrl); } catch (error) {
+		return sendJson(res, error.status || 400, { error: error.message || 'invalid baseUrl' });
+	}
+	return sendJson(res, 200, await probeCustom(baseUrl));
 }
 
 async function handleLlmChat(req, res) {
 	let body;
 	try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
 	let target;
-	try { target = new URL(`${String(body?.baseUrl || '').replace(/\/+$/, '')}/chat/completions`); } catch {
-		return sendJson(res, 400, { error: 'invalid baseUrl' });
+	try {
+		const baseUrl = checkedBaseUrl(body?.baseUrl);
+		target = localLlmUrl(baseUrl, 'chat/completions');
+	} catch (error) {
+		return sendJson(res, error.status || 400, { error: error.message || 'invalid baseUrl' });
 	}
-	if (target.protocol !== 'http:' || !LOCAL_HOSTS.has(target.hostname))
-		return sendJson(res, 403, { error: 'only local http LLM servers are allowed' });
 	const payload = {
-		model: body.model || undefined,
-		messages: Array.isArray(body.messages) ? body.messages : [],
-		temperature: typeof body.temperature === 'number' ? body.temperature : 0.2,
+		model: body?.model || undefined,
+		messages: Array.isArray(body?.messages) ? body.messages : [],
+		temperature: typeof body?.temperature === 'number' ? body.temperature : 0.2,
 	};
 	try {
 		const result = await requestJson(target.href, { method: 'POST', body: payload, timeout: 120000 });
@@ -201,6 +265,7 @@ const server = http.createServer(async (req, res) => {
 		if (req.method === 'GET' && url.pathname === '/api/read') return await handleRead(res, url);
 		if (req.method === 'POST' && url.pathname === '/api/write') return await handleWrite(req, res);
 		if (req.method === 'GET' && url.pathname === '/api/llm/discover') return await handleLlmDiscover(res);
+		if (req.method === 'POST' && url.pathname === '/api/llm/probe') return await handleLlmProbe(req, res);
 		if (req.method === 'POST' && url.pathname === '/api/llm/chat') return await handleLlmChat(req, res);
 		if (req.method === 'GET') return await handleStatic(res, url);
 		return sendJson(res, 405, { error: 'method not allowed' });

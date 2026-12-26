@@ -42,6 +42,8 @@
 		<label>Server <select id="llmServer" aria-label="LLM server"></select></label>
 		<label>Model <select id="llmModel" aria-label="LLM model"></select></label>
 		<button type="button" id="btnLlmScan" title="Scan default local LLM ports">Scan</button>
+		<label id="llmCustomWrap" hidden>Custom URL <input id="llmCustomUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:1234/v1" aria-label="Custom local LLM base URL"></label>
+		<button type="button" id="btnLlmProbe" hidden>Probe</button>
 		<label><input type="checkbox" id="chkFixSource"> Minimal fix source</label>
 		<label><input type="checkbox" id="chkTranslate" checked> Translate, keep style &amp; rhythm</label>
 		<button type="button" id="btnSendLLM" title="Combine prompt + left + right and send to LLM">Send to LLM</button>

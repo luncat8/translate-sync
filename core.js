@@ -49,7 +49,8 @@ TS.core = {
 	},
 	parseClipboard(text) {
 		if (typeof text !== 'string') return null;
-		const body = text.endsWith('\n') ? text.slice(0, -1) : text;
+		const normalized = text.replace(/\r\n?/g, '\n');
+		const body = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized;
 		const lines = body.split('\n');
 		const li = lines.indexOf('## left data:');
 		if (li < 0) return null;

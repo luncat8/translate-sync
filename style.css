@@ -249,6 +249,10 @@ input[type="text"], select {
 	gap: 6px 12px;
 	margin-bottom: 6px;
 }
+#llmCustomUrl {
+	width: 260px;
+	max-width: 100%;
+}
 #llmPrompt {
 	width: 100%;
 	font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

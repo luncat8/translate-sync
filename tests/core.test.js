@@ -54,6 +54,7 @@ test('clipboard format/parse round-trips, order enforced', () => {
 	assert.equal(text, '## left data:\n222\n## right data:\nc');
 	assert.deepEqual(core.parseClipboard(text), { left: '222', right: 'c' });
 	assert.deepEqual(core.parseClipboard(`${text}\n`), { left: '222', right: 'c' });
+	assert.deepEqual(core.parseClipboard(text.replace(/\n/g, '\r\n')), { left: '222', right: 'c' });
 	assert.deepEqual(core.parseClipboard(core.formatClipboard('a\nb', '')), { left: 'a\nb', right: '' });
 	assert.equal(core.parseClipboard('222\nc'), null);
 	assert.equal(core.parseClipboard('## right data:\nc\n## left data:\n222'), null);

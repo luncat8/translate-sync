@@ -9,6 +9,10 @@
 		{ id: 'atomic', label: 'Atomic Chat', baseUrl: 'http://127.0.0.1:1337/v1' },
 		{ id: 'kobold', label: 'KoboldCpp', baseUrl: 'http://127.0.0.1:5001/v1' },
 		{ id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1' },
+		{ id: 'ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1' },
+		{ id: 'vllm', label: 'vLLM', baseUrl: 'http://127.0.0.1:8000/v1' },
+		{ id: 'oobabooga', label: 'Text Generation WebUI', baseUrl: 'http://127.0.0.1:5000/v1' },
+		{ id: 'gpt4all', label: 'GPT4All', baseUrl: 'http://127.0.0.1:4891/v1' },
 	];
 
 	function buildPrompt(opts) {
@@ -41,25 +45,42 @@
 	function extractAssistantText(payload) {
 		if (!payload || typeof payload !== 'object') return '';
 		const choice = payload.choices?.[0];
-		if (typeof choice?.message?.content === 'string') return choice.message.content;
+		const content = choice?.message?.content;
+		if (typeof content === 'string') return content;
+		if (Array.isArray(content)) return content.map((part) => typeof part === 'string' ? part : part?.text || '').join('');
 		if (typeof choice?.text === 'string') return choice.text;
 		return '';
 	}
 
 	function stripCodeFence(text) {
-		const trimmed = String(text || '').trim();
-		const m = /^```[a-zA-Z]*\r?\n([\s\S]*?)\r?\n```$/.exec(trimmed);
+		const trimmed = String(text || '').replace(/\r\n?/g, '\n').trim();
+		const m = /^```[a-zA-Z]*\n([\s\S]*?)\n```$/.exec(trimmed);
 		return m ? m[1] : trimmed;
 	}
 
+	function normalizeBaseUrl(value) {
+		return String(value || '').trim().replace(/\/+$/, '');
+	}
+
 	function pickInitialServer(discovered, savedUrl) {
-		const loaded = discovered.find((s) => s.available && s.models.length > 0);
+		const loaded = discovered.find((s) => s.available && Array.isArray(s.models) && s.models.length > 0);
 		if (loaded) return loaded;
 		if (savedUrl) {
 			const prev = discovered.find((s) => s.baseUrl === savedUrl && s.available);
 			if (prev) return prev;
 		}
 		return discovered.find((s) => s.available) || null;
+	}
+
+	async function probe(baseUrl) {
+		const res = await fetch('api/llm/probe', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ baseUrl: normalizeBaseUrl(baseUrl) }),
+		});
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) throw new Error(data.error || `probe failed (${res.status})`);
+		return data;
 	}
 
 	const logs = [];
@@ -89,11 +110,17 @@
 			messages: [{ role: 'user', content: userMessage }],
 			temperature: 0.2,
 		};
-		const res = await fetch('api/llm/chat', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(requestBody),
-		});
+		let res;
+		try {
+			res = await fetch('api/llm/chat', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(requestBody),
+			});
+		} catch (error) {
+			error.request = requestBody;
+			throw error;
+		}
 		const data = await res.json().catch(() => ({}));
 		if (!res.ok) {
 			const err = new Error(data.error || `LLM request failed (${res.status})`);
@@ -112,8 +139,10 @@
 		extractAssistantText,
 		stripCodeFence,
 		pickInitialServer,
+		normalizeBaseUrl,
 		formatLogEntry,
 		discover,
+		probe,
 		chat,
 		addLog(entry) {
 			const item = { time: new Date().toISOString().slice(11, 19), ...entry };

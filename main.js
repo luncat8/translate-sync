@@ -1,5 +1,5 @@
-// owns: boot/wiring, file bars, clipboard actions, GUI test fixture
-// edit for: toolbar buttons, status line, open/save flow, test checks
+// owns: boot/wiring, file bars, clipboard actions, LLM GUI, GUI test fixture
+// edit for: toolbar buttons, status line, open/save flow, LLM controls, test checks
 const $ = (id) => document.getElementById(id);
 const state = TS.state;
 const core = TS.core;
@@ -406,6 +406,7 @@ function bindKeys() {
 }
 
 let llmServers = [];
+let llmScan = null;
 
 function renderLlmLogs() {
 	$('llmLog').textContent = TS.llm.logs.map(TS.llm.formatLogEntry).join('\n\n');
@@ -420,65 +421,146 @@ function highlightRow(line) {
 	setTimeout(() => row.classList.remove('changed'), 2500);
 }
 
+function llmStatus(text) {
+	if (!$('llmPanel').hidden) setStatus(text);
+}
+
+function llmEntry(baseUrl) {
+	return llmServers.find((server) => server.baseUrl === baseUrl);
+}
+
+function renderLlmServerOptions(selected) {
+	const select = $('llmServer');
+	select.replaceChildren();
+	for (const server of llmServers) {
+		const option = document.createElement('option');
+		option.value = server.baseUrl;
+		const models = Array.isArray(server.models) ? server.models : [];
+		const tag = server.available
+			? models.length ? `${models.length} model${models.length > 1 ? 's' : ''}` : 'no loaded model'
+			: 'offline';
+		option.textContent = `${server.label} (${tag})`;
+		select.append(option);
+	}
+	const custom = document.createElement('option');
+	custom.value = 'custom';
+	custom.textContent = 'Custom…';
+	select.append(custom);
+	select.value = selected || 'custom';
+}
+
+function syncCustomLlmControls(baseUrl) {
+	const entry = llmEntry(baseUrl);
+	const custom = baseUrl === 'custom' || entry?.id === 'custom';
+	$('llmCustomWrap').hidden = !custom;
+	$('btnLlmProbe').hidden = !custom;
+	if (entry?.id === 'custom') $('llmCustomUrl').value = entry.baseUrl;
+}
+
 function populateLlmModels(baseUrl, preferred) {
 	const select = $('llmModel');
 	select.replaceChildren();
-	const entry = llmServers.find((s) => s.baseUrl === baseUrl);
-	const models = entry?.models || [];
+	const entry = llmEntry(baseUrl);
+	const models = Array.isArray(entry?.models) ? entry.models : [];
 	if (!models.length) {
-		const opt = document.createElement('option');
-		opt.value = '';
-		opt.textContent = entry?.available ? '(no loaded model)' : '(offline)';
-		select.append(opt);
+		const option = document.createElement('option');
+		option.value = preferred || '';
+		option.textContent = preferred || (entry?.available ? '(no loaded model)' : '(offline)');
+		select.append(option);
 		return;
 	}
 	for (const id of models) {
-		const opt = document.createElement('option');
-		opt.value = id;
-		opt.textContent = id;
-		select.append(opt);
+		const option = document.createElement('option');
+		option.value = id;
+		option.textContent = id;
+		select.append(option);
 	}
 	select.value = preferred && models.includes(preferred) ? preferred : models[0];
 }
 
-async function scanLlmServers() {
-	const select = $('llmServer');
-	$('btnLlmScan').disabled = true;
-	setStatus('Scanning local LLM servers...');
+function applyDiscoveredLlmServers(servers) {
+	llmServers = servers;
+	const savedUrl = TS.llm.normalizeBaseUrl(state.settings.llmServer);
+	const picked = TS.llm.pickInitialServer(llmServers, savedUrl);
+	const savedEntry = llmEntry(savedUrl);
+	const selected = picked?.baseUrl || (savedEntry ? savedUrl : llmServers[0]?.baseUrl || 'custom');
+	renderLlmServerOptions(selected);
+	syncCustomLlmControls(selected);
+	if (!picked) {
+		populateLlmModels(selected, selected === savedUrl ? state.settings.llmModel : '');
+		llmStatus('No local LLM server responded on default ports. Use Custom… for another local URL.');
+		return;
+	}
+	$('llmServer').value = picked.baseUrl;
+	populateLlmModels(picked.baseUrl, state.settings.llmModel);
+	state.settings.llmServer = picked.baseUrl;
+	state.settings.llmModel = $('llmModel').value;
+	TS.store.saveSoon();
+	const model = state.settings.llmModel;
+	llmStatus(`LLM ready: ${picked.label}${model ? ` · ${model}` : ' · no loaded model'}`);
+}
+
+function scanLlmServers() {
+	if (llmScan) return llmScan;
+	llmScan = (async () => {
+		$('btnLlmScan').disabled = true;
+		llmStatus('Scanning local LLM servers...');
+		try {
+			const servers = await TS.llm.discover();
+			const savedUrl = TS.llm.normalizeBaseUrl(state.settings.llmServer);
+			if (savedUrl && /^http:\/\//.test(savedUrl) && !servers.some((server) => server.baseUrl === savedUrl)) {
+				try { servers.push(await TS.llm.probe(savedUrl)); } catch {
+					servers.push({ id: 'custom', label: 'Custom', baseUrl: savedUrl, available: false, models: [] });
+				}
+			}
+			applyDiscoveredLlmServers(servers);
+		} catch (error) {
+			llmStatus(`LLM scan failed: ${error.message}`);
+		} finally {
+			$('btnLlmScan').disabled = false;
+			llmScan = null;
+		}
+	})();
+	return llmScan;
+}
+
+async function probeCustomLlmServer() {
+	const baseUrl = TS.llm.normalizeBaseUrl($('llmCustomUrl').value);
+	if (!baseUrl) {
+		setStatus('Enter a local LLM base URL, for example http://127.0.0.1:1234/v1.');
+		return;
+	}
+	$('btnLlmProbe').disabled = true;
+	setStatus(`Probing ${baseUrl}...`);
 	try {
-		llmServers = await TS.llm.discover();
-		select.replaceChildren();
-		for (const s of llmServers) {
-			const opt = document.createElement('option');
-			opt.value = s.baseUrl;
-			const tag = s.available ? (s.models.length ? `${s.models.length} model${s.models.length > 1 ? 's' : ''}` : 'no model') : 'offline';
-			opt.textContent = `${s.label} (${tag})`;
-			select.append(opt);
+		const result = await TS.llm.probe(baseUrl);
+		if (!result.available) {
+			setStatus(`No LLM responded at ${baseUrl}. Check the URL and that the server is running.`);
+			return;
 		}
-		const picked = TS.llm.pickInitialServer(llmServers, state.settings.llmServer);
-		if (picked) {
-			select.value = picked.baseUrl;
-			state.settings.llmServer = picked.baseUrl;
-			populateLlmModels(picked.baseUrl, state.settings.llmModel);
-			state.settings.llmModel = $('llmModel').value;
-			TS.store.saveSoon();
-			setStatus(`LLM ready: ${picked.label}${state.settings.llmModel ? ` · ${state.settings.llmModel}` : ' (no model loaded)'}`);
-		} else {
-			populateLlmModels(select.value, '');
-			setStatus('No local LLM server responded on default ports.');
-		}
+		const index = llmServers.findIndex((server) => server.baseUrl === baseUrl);
+		if (index < 0) llmServers.push(result);
+		else llmServers[index] = result;
+		renderLlmServerOptions(baseUrl);
+		$('llmServer').value = baseUrl;
+		syncCustomLlmControls(baseUrl);
+		populateLlmModels(baseUrl, state.settings.llmModel);
+		state.settings.llmServer = baseUrl;
+		state.settings.llmModel = $('llmModel').value;
+		TS.store.saveSoon();
+		setStatus(`LLM ready: Custom${state.settings.llmModel ? ` · ${state.settings.llmModel}` : ' · no loaded model'}`);
 	} catch (error) {
-		setStatus(`LLM scan failed: ${error.message}`);
+		setStatus(`LLM probe failed: ${error.message}`);
 	} finally {
-		$('btnLlmScan').disabled = false;
+		$('btnLlmProbe').disabled = false;
 	}
 }
 
 async function sendToLLM() {
 	const baseUrl = $('llmServer').value;
 	const model = $('llmModel').value;
-	if (!baseUrl) {
-		setStatus('Select or scan a local LLM server first.');
+	if (!baseUrl || baseUrl === 'custom') {
+		setStatus('Select a scanned LLM server or probe a custom local URL first.');
 		return;
 	}
 	const kind = state.lastCopy?.kind === 'sentence' && state.lastCopy.line === selectionPoint().line ? 'sentence' : 'line';
@@ -558,13 +640,27 @@ function init() {
 		state.settings.useLLM = on;
 		syncLlmVisibility(on);
 		TS.store.save();
-		if (on && !llmServers.length) scanLlmServers();
+		if (on) scanLlmServers();
 	});
 	$('btnLlmScan').addEventListener('click', () => scanLlmServers());
+	$('btnLlmProbe').addEventListener('click', () => probeCustomLlmServer());
+	$('llmCustomUrl').addEventListener('keydown', (event) => {
+		if (event.key !== 'Enter') return;
+		event.preventDefault();
+		probeCustomLlmServer();
+	});
 	$('btnSendLLM').addEventListener('click', () => sendToLLM());
 	$('llmServer').addEventListener('change', (event) => {
-		state.settings.llmServer = event.target.value;
-		populateLlmModels(event.target.value, '');
+		const value = event.target.value;
+		if (value === 'custom') {
+			syncCustomLlmControls(value);
+			if (!$('llmCustomUrl').value && state.settings.llmServer) $('llmCustomUrl').value = state.settings.llmServer;
+			populateLlmModels('', '');
+			return;
+		}
+		syncCustomLlmControls(value);
+		populateLlmModels(value, '');
+		state.settings.llmServer = value;
 		state.settings.llmModel = $('llmModel').value;
 		TS.store.saveSoon();
 	});
@@ -590,7 +686,7 @@ function init() {
 		TS.llm.clearLogs();
 		renderLlmLogs();
 	});
-	if (state.settings.useLLM) scanLlmServers();
+	scanLlmServers();
 	$('pasteApply').addEventListener('click', () => {
 		if (applyPasteText($('pasteText').value)) $('pasteDlg').close();
 	});
