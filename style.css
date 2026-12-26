@@ -234,6 +234,18 @@ input[type="text"], select {
 	color: #1e3a8a;
 	font-weight: 700;
 }
+.sentHi {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.sentHiBox {
+	position: absolute;
+	background: rgba(245, 158, 11, .32);
+	box-shadow: inset 0 0 0 1px rgba(217, 119, 6, .45);
+	border-radius: 3px;
+}
 .cell .text::selection, .cell textarea::selection {
 	background: #a8caff;
 	color: #1c2430;

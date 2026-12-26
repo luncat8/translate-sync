@@ -306,6 +306,17 @@ async function runGuiChecks() {
 		assert(sideText('left', 350) === '1.', `left is "${sideText('left', 350)}"`);
 		assert(sideText('right', 350) === 'b.c2d', `right is "${sideText('right', 350)}"`);
 	});
+	await check('caret sentence is highlighted in both panes', async () => {
+		TS.editor.setLineText('left', 350, '1.222');
+		TS.editor.setLineText('right', 350, 'b.c.d');
+		TS.editor.setActive(350, 'left', { caret: 3 });
+		TS.editor.render();
+		const row = TS.editor.rowEl(350);
+		assert(row, 'row 350 is not rendered');
+		assert(row._cL._sentKey && row._cR._sentKey, 'sentence highlight missing on a side');
+		assert(row._cL._hiBoxes.some((b) => b.style.display !== 'none'), 'left highlight box hidden');
+		assert(row._cR._hiBoxes.some((b) => b.style.display !== 'none'), 'right highlight box hidden');
+	});
 	await check('line copy/paste replaces both lines', async () => {
 		TS.editor.setLineText('left', 350, 'hello left');
 		TS.editor.setLineText('right', 350, 'hello right');

@@ -115,10 +115,15 @@ function createCell(index, side) {
 	ta.tabIndex = -1;
 	ta.setAttribute('aria-label', `${side === 'left' ? 'Left' : 'Right'} line ${index + 1}`);
 	ta.wrap = curState().settings.wrap ? 'soft' : 'off';
-	cell.append(text, ta);
+	const hi = document.createElement('div');
+	hi.className = 'sentHi';
+	cell.append(text, hi, ta);
 	cell._text = text;
 	cell._break = lineBreak;
 	cell._ta = ta;
+	cell._hi = hi;
+	cell._hiBoxes = [];
+	cell._sentKey = '';
 	return cell;
 }
 
@@ -184,6 +189,43 @@ function paintPreview(cell, preview) {
 function paintCurrent(cell, text) {
 	cell._previewKey = undefined;
 	cell._text.replaceChildren(document.createTextNode(text), cell._break);
+}
+
+// Sentence highlight boxes sit over the single text node (never inside it),
+// so hit-testing and selection offsets keep mapping to the current line.
+function paintSentHi(cell, span, key) {
+	cell._sentKey = key;
+	const boxes = cell._hiBoxes;
+	let used = 0;
+	if (span) {
+		const node = cell._text.firstChild;
+		const cellRect = cell.getBoundingClientRect();
+		const range = document.createRange();
+		range.setStart(node, span.start);
+		range.setEnd(node, span.end);
+		for (const rect of range.getClientRects()) {
+			if (!rect.width || !rect.height) continue;
+			const box = boxes[used] || (boxes[used] = document.createElement('div'));
+			box.className = 'sentHiBox';
+			box.style.left = `${rect.left - cellRect.left}px`;
+			box.style.top = `${rect.top - cellRect.top}px`;
+			box.style.width = `${rect.width}px`;
+			box.style.height = `${rect.height}px`;
+			if (!box.parentElement) cell._hi.append(box);
+			box.style.display = '';
+			used++;
+		}
+	}
+	for (let i = used; i < boxes.length; i++) boxes[i].style.display = 'none';
+}
+
+function sentenceHiSpan(side, index, text, s) {
+	if (index !== s.activeLine) return null;
+	if (side === s.activeSide) return TS.core.spanAtOffset(text, s.caret[side]);
+	const primaryText = s[s.activeSide].lines[index] ?? '';
+	const primary = TS.core.spanAtOffset(primaryText, s.caret[s.activeSide]);
+	if (!primary) return null;
+	return TS.core.sentenceSpans(text)[primary.index] || null;
 }
 
 function updateRow(rowEl, index) {
@@ -259,6 +301,9 @@ function updateRow(rowEl, index) {
 			delete part.gno.dataset.removed;
 			part.cell.removeAttribute('title');
 		}
+		const sentSpan = showingPreview ? null : sentenceHiSpan(part.side, index, text, s);
+		const sentKey = sentSpan ? JSON.stringify([part.side, sentSpan.start, sentSpan.end, text, s.settings.wrap, textWidth(), part.cell._text.scrollLeft]) : '';
+		if (part.cell._sentKey !== sentKey) paintSentHi(part.cell, sentSpan, sentKey);
 	}
 }
 
