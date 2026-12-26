@@ -316,7 +316,9 @@ input[type="text"], select {
 	line-height: 1;
 	font-size: 13px;
 }
-.row.selected .cbtn {
+.row.selected .cbtn,
+.row.hovered .cbtn,
+.row:hover .cbtn {
 	opacity: 1;
 	pointer-events: auto;
 }

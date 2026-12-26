@@ -463,6 +463,22 @@ async function runGuiChecks() {
 		assert(TS.editor.rowsByIdx.size < state.left.lines.length, 'selection rendered the whole file');
 		TS.editor.clearSelection();
 	});
+	await check('center arrows follow the hovered row', async () => {
+		TS.editor.setLineText('left', 20, 'hover source');
+		TS.editor.setLineText('right', 20, 'hover target');
+		TS.editor.setActive(10, 'left', { caret: 0 });
+		TS.editor.scrollToLine(20);
+		await raf2();
+		const row = TS.editor.rowEl(20);
+		assert(row, 'row 20 is not rendered');
+		const rect = row._taL.getBoundingClientRect();
+		row._taL.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: rect.left + 4, clientY: rect.top + 4 }));
+		assert(row.classList.contains('hovered'), 'the hovered row is not marked');
+		assert(!TS.editor.rowEl(10)?.classList.contains('hovered'), 'a stale row kept the arrows');
+		row.querySelector('.cbtn[data-copy-from="left"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		assert(sideText('right', 20) === 'hover source', `the arrow copied row ${state.activeLine} instead of the hovered row`);
+		assert(state.activeLine === 20, 'the copied row did not become the active line');
+	});
 	await check('wheel keeps scrolling by whole rows', async () => {
 		const scrollEl = $('scroll');
 		const discrete = state.settings.discrete;

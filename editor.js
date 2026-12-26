@@ -27,6 +27,8 @@ const ed = TS.editor = {
 	gutterPress: null,
 	onLinesChange: null,
 	wheelRest: 0,
+	hoverLine: -1,
+	hoverY: null,
 };
 
 function curState() { return TS.state; }
@@ -263,6 +265,7 @@ function updateRow(rowEl, index) {
 	rowEl.style.transform = top;
 	rowEl.style.height = `${height}px`;
 	rowEl.classList.toggle('selected', index === s.activeLine);
+	rowEl.classList.toggle('hovered', index === ed.hoverLine);
 	const sides = [
 		{ side: 'left', ta: rowEl._taL, gno: rowEl._gL, cell: rowEl._cL },
 		{ side: 'right', ta: rowEl._taR, gno: rowEl._gR, cell: rowEl._cR },
@@ -615,10 +618,24 @@ ed.focusCell = (line, side, offset) => {
 	ed.setActive(line, side, { caret: offset, focus: true, scroll: true });
 };
 
-ed.copyLineAcross = (fromSide, insert) => {
+function setHoverLine(line) {
+	if (ed.hoverLine === line) return;
+	const previous = ed.rowsByIdx.get(ed.hoverLine);
+	ed.hoverLine = line;
+	if (previous) previous.classList.remove('hovered');
+	const current = ed.rowsByIdx.get(line);
+	if (current) current.classList.add('hovered');
+}
+
+// The center arrows live on the row under the pointer, so no click is needed to move them.
+function hoverAt(clientY) {
+	setHoverLine(findLineAt(Math.max(0, clientY - ed.scrollEl.getBoundingClientRect().top + ed.scrollEl.scrollTop)));
+}
+
+ed.copyLineAcross = (fromSide, insert, line) => {
 	const s = curState();
 	const toSide = otherSide(fromSide);
-	const index = s.activeLine;
+	const index = line === undefined ? s.activeLine : Math.max(0, line);
 	const source = s[fromSide].lines[index] ?? '';
 	if (insert) {
 		const dest = s[toSide].lines.slice();
@@ -835,6 +852,7 @@ ed.init = (scrollEl) => {
 	scrollEl.addEventListener('scroll', () => {
 		// Clamping repaints when it moves the active row, so ask for a render only when it did not.
 		if (!clampActiveToView()) ed.queueRender();
+		if (ed.hoverY !== null) hoverAt(ed.hoverY);
 	}, { passive: true });
 	scrollEl.addEventListener('wheel', ed.wheel, { capture: true, passive: false });
 	window.addEventListener('resize', () => {
@@ -864,6 +882,14 @@ ed.init = (scrollEl) => {
 	ed.innerEl.addEventListener('mousedown', (event) => {
 		if (event.target.closest('.cbtn, .linkBtn')) event.preventDefault();
 	});
+	ed.innerEl.addEventListener('pointermove', (event) => {
+		ed.hoverY = event.clientY;
+		hoverAt(event.clientY);
+	});
+	scrollEl.addEventListener('pointerleave', () => {
+		ed.hoverY = null;
+		setHoverLine(-1);
+	});
 	ed.innerEl.addEventListener('pointerdown', gutterPointerDown);
 	window.addEventListener('pointerup', gutterPointerUp);
 	window.addEventListener('pointercancel', cancelGutterPress);
@@ -876,8 +902,9 @@ ed.init = (scrollEl) => {
 	ed.innerEl.addEventListener('click', (event) => {
 		const btn = event.target.closest('.cbtn');
 		if (btn) {
+			const row = btn.closest('.row');
 			ed.clearSelection?.();
-			ed.copyLineAcross(btn.dataset.copyFrom, event.shiftKey);
+			ed.copyLineAcross(btn.dataset.copyFrom, event.shiftKey, row ? Number(row.dataset.idx) : undefined);
 			return;
 		}
 		const link = event.target.closest('.linkBtn');
