@@ -29,3 +29,20 @@ receive answer, parse, paste to document.
 highlight changes.
 
 log drawer with whole send and receive data
+
+
+use checkbox and change buttons behavior from copy to send 
+
+[ ] Send to LLM
+
+Copy line
+Copy sentence
+Paste to place
+
+
+--
+
+[x] Send to LLM
+
+line
+sentence
