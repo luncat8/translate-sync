@@ -47,6 +47,8 @@ editor.js — owns virtualized paired renderer, native cell editing and scrollin
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
 llm.js — owns LLM client, prompt/response formatting and request log. edit for server list, probe/chat calls and prompt templates.
 server.js — owns Node stdlib static serving, file API and local LLM proxy. edit for endpoints, path confinement, atomic writes.
+git.js — owns Node-only Git subprocesses, bounded repository discovery and revision records. edit for Git commands, path conversion and commit/init behavior.
+history.js — owns browser Git history controls, per-session cache and diff recomputation. edit for revision selectors, change navigation and save/commit wiring.
 style.css — owns all presentation. edit for layout and row/gutter/center styling.
 run.py — owns cross-platform double-click launcher. edit for Node discovery, startup, browser opening and process cleanup.
 tests/ — node --test pure-logic and LLM proxy tests.
