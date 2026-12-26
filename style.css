@@ -60,6 +60,7 @@ input[type="text"], select {
 }
 .filebar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 4px;
 	padding: 4px 8px;
@@ -72,6 +73,25 @@ input[type="text"], select {
 .filebar select {
 	flex: 0 1 150px;
 	min-width: 70px;
+}
+.historyControls {
+	display: flex;
+	flex: 1 0 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding-top: 2px;
+}
+.historyControls[hidden] {
+	display: none;
+}
+.historyControls select {
+	flex: 1 1 180px;
+}
+.historyStatus {
+	flex: 1 1 100%;
+	color: #657186;
+	font-size: 11px;
 }
 .sideLabel {
 	font-weight: 600;
@@ -265,6 +285,29 @@ input[type="text"], select {
 .row.changed {
 	background: #d9f7e3;
 	transition: background-color 1.2s ease;
+}
+.gno.diffChanged,
+.row.selected .gno.diffChanged {
+	background: #fff0c2;
+	color: #7a4d00;
+}
+.gno.diffAdded,
+.row.selected .gno.diffAdded {
+	background: #d9f7e3;
+	color: #166534;
+}
+.gno.diffRemoved {
+	color: #9f1239;
+}
+.gno.diffRemoved::after {
+	content: " −" attr(data-removed);
+	font-size: 10px;
+}
+.cell.diffChanged {
+	box-shadow: inset 3px 0 #d97706;
+}
+.cell.diffAdded {
+	box-shadow: inset 3px 0 #16a34a;
 }
 #llmLogPanel {
 	background: #fff;

@@ -18,7 +18,7 @@
 	<label><input type="checkbox" id="chkDiscrete" checked> Discrete scroll by lines</label>
 	<label><input type="checkbox" id="chkWrap" checked> Wrap long lines</label>
 	<label><input type="checkbox" id="chkUseLLM"> Use LLM</label>
-	<label title="Deferred to the next version — see 0.2-plan.md"><input type="checkbox" id="chkGit" disabled> Git history (next version)</label>
+	<label title="Compare the live buffers with historical Git versions"><input type="checkbox" id="chkGit" disabled> Git history</label>
 </header>
 <div id="filebars">
 	<section class="filebar">
@@ -27,6 +27,14 @@
 		<button type="button" id="openL">Open</button>
 		<button type="button" id="saveL">Save</button>
 		<select id="filesL" aria-label="Browse left folder"></select>
+		<div class="historyControls" id="historyControlsL" hidden>
+			<select id="historyL" aria-label="Left historical version"></select>
+			<button type="button" id="commitL">Commit this file</button>
+			<button type="button" id="prevL" title="Previous changed row">Previous</button>
+			<button type="button" id="nextL" title="Next changed row">Next</button>
+			<button type="button" id="initL" hidden>Init repository</button>
+			<span class="historyStatus" id="historyStatusL"></span>
+		</div>
 	</section>
 	<div class="centerHead"></div>
 	<section class="filebar">
@@ -35,6 +43,14 @@
 		<button type="button" id="openR">Open</button>
 		<button type="button" id="saveR">Save</button>
 		<select id="filesR" aria-label="Browse right folder"></select>
+		<div class="historyControls" id="historyControlsR" hidden>
+			<select id="historyR" aria-label="Right historical version"></select>
+			<button type="button" id="commitR">Commit this file</button>
+			<button type="button" id="prevR" title="Previous changed row">Previous</button>
+			<button type="button" id="nextR" title="Next changed row">Next</button>
+			<button type="button" id="initR" hidden>Init repository</button>
+			<span class="historyStatus" id="historyStatusR"></span>
+		</div>
 	</section>
 </div>
 <section id="llmPanel" hidden>
@@ -73,6 +89,7 @@
 <script src="core.js"></script>
 <script src="store.js"></script>
 <script src="editor.js"></script>
+<script src="history.js"></script>
 <script src="selection.js"></script>
 <script src="llm.js"></script>
 <script src="main.js"></script>

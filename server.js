@@ -3,13 +3,15 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { GitService } = require('./git.js');
 
 const ROOT = process.env.TS_ROOT ? path.resolve(process.env.TS_ROOT) : __dirname;
 const MAX_BODY = 21 * 1024 * 1024;
 const MAX_FILE = 20 * 1024 * 1024;
-const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'editor.js', 'selection.js', 'llm.js', 'main.js']);
+const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'editor.js', 'history.js', 'selection.js', 'llm.js', 'main.js']);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
+const gitService = new GitService(ROOT, writeAtomic);
 const LLM_SERVERS = [
 	{ id: 'unsloth', label: 'Unsloth Desktop', baseUrl: 'http://127.0.0.1:8888/v1' },
 	{ id: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
@@ -91,6 +93,18 @@ async function handleRead(res, url) {
 	return sendJson(res, 200, { path: relOf(abs), text, size: stat.size });
 }
 
+async function writeAtomic(abs, text) {
+	await fs.promises.mkdir(path.dirname(abs), { recursive: true });
+	const tmp = `${abs}.tmp-${process.pid}-${Math.random().toString(16).slice(2)}`;
+	try {
+		await fs.promises.writeFile(tmp, text, 'utf8');
+		await fs.promises.rename(tmp, abs);
+	} catch (error) {
+		await fs.promises.unlink(tmp).catch(() => {});
+		throw error;
+	}
+}
+
 async function handleWrite(req, res) {
 	let data;
 	try { data = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
@@ -101,11 +115,18 @@ async function handleWrite(req, res) {
 	let stat = null;
 	try { stat = await fs.promises.stat(abs); } catch { stat = null; }
 	if (stat?.isDirectory()) return sendJson(res, 400, { error: 'path is a directory' });
-	await fs.promises.mkdir(path.dirname(abs), { recursive: true });
-	const tmp = `${abs}.tmp-${process.pid}`;
-	await fs.promises.writeFile(tmp, data.text, 'utf8');
-	await fs.promises.rename(tmp, abs);
+	await writeAtomic(abs, data.text);
 	return sendJson(res, 200, { ok: true, size: Buffer.byteLength(data.text, 'utf8') });
+}
+
+async function handleGitCommit(req, res) {
+	let data;
+	try { data = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
+	if (typeof data?.path !== 'string' || !data.path || typeof data?.text !== 'string'
+		|| typeof data?.message !== 'string' || !data.message.trim())
+		return sendJson(res, 400, { error: 'path, message and text are required' });
+	if (Buffer.byteLength(data.text, 'utf8') > MAX_FILE) return sendJson(res, 413, { error: 'file too large' });
+	return sendJson(res, 200, await gitService.commit(data.path, data.message, data.text));
 }
 
 async function handleStatic(res, url) {
@@ -264,13 +285,20 @@ const server = http.createServer(async (req, res) => {
 		if (req.method === 'GET' && url.pathname === '/api/list') return await handleList(res, url);
 		if (req.method === 'GET' && url.pathname === '/api/read') return await handleRead(res, url);
 		if (req.method === 'POST' && url.pathname === '/api/write') return await handleWrite(req, res);
+		if (req.method === 'GET' && url.pathname === '/api/git/status') return sendJson(res, 200, await gitService.status());
+		if (req.method === 'GET' && url.pathname === '/api/git/revisions') return sendJson(res, 200, await gitService.revisions(url.searchParams.get('path') || ''));
+		if (req.method === 'GET' && url.pathname === '/api/git/show') return sendJson(res, 200, await gitService.show(url.searchParams.get('path') || '', url.searchParams.get('rev') || ''));
+		if (req.method === 'POST' && url.pathname === '/api/git/commit') return await handleGitCommit(req, res);
+		if (req.method === 'POST' && url.pathname === '/api/git/init') return sendJson(res, 200, await gitService.init());
 		if (req.method === 'GET' && url.pathname === '/api/llm/discover') return await handleLlmDiscover(res);
 		if (req.method === 'POST' && url.pathname === '/api/llm/probe') return await handleLlmProbe(req, res);
 		if (req.method === 'POST' && url.pathname === '/api/llm/chat') return await handleLlmChat(req, res);
 		if (req.method === 'GET') return await handleStatic(res, url);
 		return sendJson(res, 405, { error: 'method not allowed' });
 	} catch (error) {
-		return sendJson(res, 500, { error: error.message || 'server error' });
+		const body = { error: error.message || 'server error' };
+		if (error.saved !== undefined) body.saved = error.saved;
+		return sendJson(res, error.status || 500, body);
 	}
 });
 

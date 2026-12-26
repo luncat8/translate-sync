@@ -68,7 +68,12 @@ TS.store = {
 async function apiJson(url, options) {
 	const res = await fetch(url, options);
 	const data = await res.json().catch(() => ({}));
-	if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
+	if (!res.ok) {
+		const error = new Error(data.error || `request failed (${res.status})`);
+		error.status = res.status;
+		error.saved = data.saved;
+		throw error;
+	}
 	return data;
 }
 
@@ -85,5 +90,24 @@ TS.api = {
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ path, text }),
 		});
+	},
+	gitStatus() {
+		return apiJson('api/git/status');
+	},
+	gitRevisions(path) {
+		return apiJson(`api/git/revisions?path=${encodeURIComponent(path)}`);
+	},
+	gitShow(path, rev) {
+		return apiJson(`api/git/show?path=${encodeURIComponent(path)}&rev=${encodeURIComponent(rev)}`);
+	},
+	gitCommit(path, message, text) {
+		return apiJson('api/git/commit', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ path, message, text }),
+		});
+	},
+	gitInit() {
+		return apiJson('api/git/init', { method: 'POST' });
 	},
 };

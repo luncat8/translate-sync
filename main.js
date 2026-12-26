@@ -213,6 +213,7 @@ async function saveSide(side) {
 		fileDir[side] = dirOf(path);
 		await refreshFileList(side);
 		TS.store.save();
+		void TS.history?.saved(side);
 		updateStatus(`Saved ${path} (${data.size} bytes).`);
 	} catch (error) {
 		setStatus(`Cannot save ${path}: ${error.message}`);
@@ -611,7 +612,8 @@ function init() {
 	fileDir.left = dirOf(saved.left);
 	fileDir.right = dirOf(saved.right);
 	TS.editor.init($('scroll'));
-	TS.editor.onActiveChange = () => { TS.store.rememberPosition('left'); TS.store.rememberPosition('right'); TS.store.saveSoon(); updateStatus(); };
+	TS.history.init({ setStatus, updateStatus });
+	TS.editor.onActiveChange = () => { TS.store.rememberPosition('left'); TS.store.rememberPosition('right'); TS.store.saveSoon(); updateStatus(); TS.history.updateNav(); };
 	TS.editor.onStateChange = (side) => {
 		state[side].dirty = true;
 		TS.store.rememberPosition(side);

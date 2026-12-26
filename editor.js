@@ -22,6 +22,8 @@ const ed = TS.editor = {
 	onStateChange: null,
 	ctx: null,
 	mirror: null,
+	history: { left: null, right: null },
+	onLinesChange: null,
 };
 
 function curState() { return TS.state; }
@@ -195,6 +197,26 @@ function updateRow(rowEl, index) {
 		part.ta.tabIndex = index === s.activeLine && s.activeSide === part.side ? 0 : -1;
 		part.cell.classList.toggle('missing', index >= lines.length);
 		part.cell.classList.toggle('activeCell', index === s.activeLine && s.activeSide === part.side);
+		const diff = ed.history[part.side];
+		const changed = Boolean(diff?.changed.has(index));
+		const added = Boolean(diff?.added.has(index));
+		const removed = diff?.removed.get(index);
+		const removedCount = removed?.length || 0;
+		part.gno.classList.toggle('diffChanged', changed && !added);
+		part.gno.classList.toggle('diffAdded', added);
+		part.gno.classList.toggle('diffRemoved', removedCount > 0);
+		part.cell.classList.toggle('diffChanged', changed && !added);
+		part.cell.classList.toggle('diffAdded', added);
+		if (removedCount) {
+			const label = `Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`;
+			part.gno.dataset.removed = String(removedCount);
+			part.gno.title = label;
+			part.cell.title = label;
+		} else {
+			delete part.gno.dataset.removed;
+			part.gno.removeAttribute('title');
+			part.cell.removeAttribute('title');
+		}
 	}
 }
 
@@ -277,12 +299,14 @@ ed.setLines = (side, lines) => {
 	ed.heights[side] = new Array(lines.length);
 	ed.prefixDirty = true;
 	ed.render();
+	ed.onLinesChange?.(side);
 };
 
 ed.spliceLines = (side, index, deleteCount, parts) => {
 	curState()[side].lines.splice(index, deleteCount, ...parts);
 	ed.heights[side].splice(index, deleteCount, ...new Array(parts.length));
 	ed.prefixDirty = true;
+	ed.onLinesChange?.(side);
 };
 
 ed.setLineText = (side, index, text) => {
@@ -309,6 +333,11 @@ ed.setWrap = (wrap) => {
 		rowEl._taR.wrap = wrap ? 'soft' : 'off';
 	}
 	ed.invalidateAll();
+	ed.render();
+};
+
+ed.setHistory = (side, diff) => {
+	ed.history[side] = diff;
 	ed.render();
 };
 
