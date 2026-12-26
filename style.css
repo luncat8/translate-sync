@@ -462,3 +462,45 @@ input[type="text"], select {
 	gap: 6px;
 	margin-top: 8px;
 }
+.linkDlg {
+	border: 1px solid #9aa5b5;
+	border-radius: 6px;
+	max-width: min(640px, 90vw);
+	min-width: min(420px, 90vw);
+	padding: 14px 16px;
+}
+.linkDlgTitle {
+	margin: 0 0 10px;
+}
+.linkDlgList {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 50vh;
+	overflow: auto;
+}
+.linkCand {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 2px 12px;
+	border: 1px solid #d7dce4;
+	border-radius: 6px;
+	padding: 8px 10px;
+}
+.linkCandText {
+	font-weight: 700;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+.linkCandPair,
+.linkCandWhere {
+	color: #5b6575;
+	font-size: 12px;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+.linkCand button {
+	grid-column: 2;
+	grid-row: 1 / span 3;
+	align-self: center;
+}

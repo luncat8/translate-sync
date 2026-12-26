@@ -844,7 +844,7 @@ ed.init = (scrollEl) => {
 		const link = event.target.closest('.linkBtn');
 		if (link) {
 			ed.clearSelection?.();
-			TS.links.toggle(Number(link.closest('.row').dataset.idx));
+			TS.links.toggle(Number(link.closest('.row').dataset.idx), event.shiftKey);
 			ed.render();
 			return;
 		}
