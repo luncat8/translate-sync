@@ -8,7 +8,7 @@ const { GitService } = require('./git.js');
 const ROOT = process.env.TS_ROOT ? path.resolve(process.env.TS_ROOT) : __dirname;
 const MAX_BODY = 21 * 1024 * 1024;
 const MAX_FILE = 20 * 1024 * 1024;
-const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'editor.js', 'history.js', 'selection.js', 'llm.js', 'main.js']);
+const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'links.js', 'editor.js', 'history.js', 'selection.js', 'llm.js', 'main.js']);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const gitService = new GitService(ROOT, writeAtomic);
