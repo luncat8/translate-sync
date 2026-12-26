@@ -48,6 +48,7 @@ links.js — owns accepted-translation string pairs, derived inert/linked/failed
 link-file.js — owns Node-only link sidecar naming and plain-text pair format. edit for path identity, validation and serialization.
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
 llm.js — owns LLM client, prompt/response formatting and request log. edit for server list, probe/chat calls and prompt templates.
+agent.js — owns the line walk: window building, answer contract, applied ops, cursor and run state. edit for walk policy, parsing, start/stop.
 server.js — owns Node stdlib static serving, file API and local LLM proxy. edit for endpoints, path confinement, atomic writes.
 git.js — owns Node-only Git subprocesses, bounded repository discovery and revision records. edit for Git commands, path conversion and commit/init behavior.
 history.js — owns browser Git history controls, per-session cache and diff recomputation. edit for revision selectors, change navigation, diff inspector and save/commit wiring.
