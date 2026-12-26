@@ -327,6 +327,40 @@ async function runGuiChecks() {
 		assert(row._cL._hiBoxes.some((b) => b.style.display !== 'none'), 'left highlight box hidden');
 		assert(row._cR._hiBoxes.some((b) => b.style.display !== 'none'), 'right highlight box hidden');
 	});
+	await check('line-number press: hold peeks diff, click pins, Shift+click shows previous plain', async () => {
+		TS.editor.setLineText('left', 350, 'the new fox');
+		TS.editor.setHistory('left', {
+			changed: new Set([350]), added: new Set(), removed: new Map(),
+			pairs: new Map([[350, 'the old fox']]), coarse: false, changeRows: [350],
+		});
+		TS.editor.setActive(350, 'left', { caret: 0 });
+		TS.editor.render();
+		const row = TS.editor.rowEl(350);
+		const gno = row._gL;
+		const press = (shift) => {
+			gno.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 9, shiftKey: shift }));
+			gno.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 9, shiftKey: shift }));
+			gno.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: shift }));
+		};
+		gno.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 9 }));
+		assert(row._cL.querySelector('.diffDel')?.textContent === 'old', 'hold does not strike the removed word');
+		assert(row._cL.querySelector('.diffAdd')?.textContent === 'new', 'hold does not mark the added word');
+		assert(row._taL.value === 'the new fox', 'hold changed the buffer');
+		assert(TS.editor.preview && !TS.editor.preview.pinned && TS.editor.preview.mode === 'diff', 'hold is not an unpinned diff peek');
+		gno.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 9 }));
+		gno.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		assert(TS.editor.preview?.pinned && TS.editor.preview.mode === 'diff', 'quick click did not pin the diff');
+		press(true);
+		assert(TS.editor.preview?.pinned && TS.editor.preview.mode === 'base', 'Shift+press did not switch to the previous version');
+		assert(!row._cL.querySelector('.diffDel, .diffAdd'), 'previous version plain still carries diff marks');
+		assert(row._cL._text.textContent.startsWith('the old fox'), 'previous version plain shows the wrong line');
+		press(false);
+		assert(TS.editor.preview?.mode === 'diff', 'plain press did not switch back to the diff');
+		press(false);
+		assert(TS.editor.preview === null, 'second plain click did not close the preview');
+		assert(row._taL.value === 'the new fox', 'preview changed the buffer');
+		TS.editor.setHistory('left', null);
+	});
 	await check('line copy/paste replaces both lines', async () => {
 		TS.editor.setLineText('left', 350, 'hello left');
 		TS.editor.setLineText('right', 350, 'hello right');

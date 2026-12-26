@@ -194,7 +194,7 @@
 
 	function linesChanged(side) {
 		const panel = panels[side];
-		if (panel.path !== currentPath(side)) { void refreshSide(side); return; }
+		if (panel.path !== currentPath(side)) { void refreshSide(side, false, true); return; }
 		if (!enabled || !panel.selected || panel.base === null) return;
 		clearTimeout(panel.timer);
 		panel.timer = setTimeout(() => { panel.timer = 0; recompute(side); }, 120);
@@ -306,7 +306,7 @@
 		hooks = options;
 		const checkbox = $('chkGit');
 		checkbox.disabled = false;
-		checkbox.checked = false;
+		checkbox.checked = TS.state.settings.gitHistory !== false;
 		TS.editor.onLinesChange = linesChanged;
 		for (const side of ['left', 'right']) {
 			element(side, 'history').addEventListener('change', (event) => void selectRevision(side, event.target.value));
@@ -323,15 +323,18 @@
 			setOptions(side);
 		}
 		checkbox.addEventListener('change', (event) => {
+			TS.state.settings.gitHistory = event.target.checked;
+			TS.store.save();
 			if (event.target.checked) void enable();
 			else disable();
 		});
 		updateControls();
+		if (checkbox.checked) void enable();
 	}
 
 	TS.history = {
 		init,
 		updateNav: () => { updateNav('left'); updateNav('right'); },
-		saved: (side) => enabled ? refreshSide(side, true) : Promise.resolve(),
+		saved: (side) => enabled ? refreshSide(side, true, true) : Promise.resolve(),
 	};
 })();

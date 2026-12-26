@@ -235,6 +235,20 @@ test('word diff marks identical, changed, inserted and deleted words', () => {
 		{ kind: 'del', text: 'b ' },
 		{ kind: 'same', text: 'c' },
 	]);
+	assert.deepEqual(changed.merged, [
+		{ kind: 'same', text: 'the ' },
+		{ kind: 'del', text: 'quick' },
+		{ kind: 'add', text: 'slow' },
+		{ kind: 'same', text: ' brown fox' },
+	]);
+	assert.deepEqual(inserted.merged, [
+		{ kind: 'same', text: 'a ' },
+		{ kind: 'add', text: 'b ' },
+		{ kind: 'same', text: 'c' },
+	]);
+	assert.deepEqual(same.merged, [{ kind: 'same', text: 'a b  c' }]);
+	assert.deepEqual(core.wordDiff('', 'new line').merged, [{ kind: 'add', text: 'new line' }]);
+	assert.deepEqual(core.wordDiff('old line', '').merged, [{ kind: 'del', text: 'old line' }]);
 });
 
 test('word diff falls back to whole-line segments over its work cap', () => {
@@ -242,6 +256,10 @@ test('word diff falls back to whole-line segments over its work cap', () => {
 	assert.equal(diff.coarse, true);
 	assert.deepEqual(diff.base, [{ kind: 'del', text: 'a b c d' }]);
 	assert.deepEqual(diff.current, [{ kind: 'add', text: 'w x y z' }]);
+	assert.deepEqual(diff.merged, [
+		{ kind: 'del', text: 'a b c d' },
+		{ kind: 'add', text: 'w x y z' },
+	]);
 	assert.deepEqual(core.wordDiff('', 'new').current, [{ kind: 'add', text: 'new' }]);
 });
 

@@ -238,16 +238,16 @@ TS.core = {
 		const bMid = b.slice(prefix, bEnd + 1);
 		const cap = Number.isFinite(options?.maxCells) ? Math.max(1, options.maxCells) : 1000000;
 		if (aMid.length * bMid.length > cap) {
-			return {
-				coarse: true,
-				base: baseText ? [{ kind: 'del', text: baseText }] : [],
-				current: currentText ? [{ kind: 'add', text: currentText }] : [],
-			};
+			const base = baseText ? [{ kind: 'del', text: baseText }] : [];
+			const current = currentText ? [{ kind: 'add', text: currentText }] : [];
+			return { coarse: true, base, current, merged: [...base, ...current] };
 		}
 		const baseSegs = [];
 		const currentSegs = [];
+		const mergedSegs = [];
 		push(baseSegs, 'same', a.slice(0, prefix).join(''));
 		push(currentSegs, 'same', b.slice(0, prefix).join(''));
+		push(mergedSegs, 'same', a.slice(0, prefix).join(''));
 		const n = aMid.length;
 		const m = bMid.length;
 		const width = m + 1;
@@ -263,15 +263,16 @@ TS.core = {
 		let i = 0;
 		let j = 0;
 		while (i < n && j < m) {
-			if (aMid[i] === bMid[j]) { push(baseSegs, 'same', aMid[i]); push(currentSegs, 'same', bMid[j]); i++; j++; continue; }
-			if (table[(i + 1) * width + j] >= table[i * width + j + 1]) { push(baseSegs, 'del', aMid[i]); i++; }
-			else { push(currentSegs, 'add', bMid[j]); j++; }
+			if (aMid[i] === bMid[j]) { push(baseSegs, 'same', aMid[i]); push(currentSegs, 'same', bMid[j]); push(mergedSegs, 'same', aMid[i]); i++; j++; continue; }
+			if (table[(i + 1) * width + j] >= table[i * width + j + 1]) { push(baseSegs, 'del', aMid[i]); push(mergedSegs, 'del', aMid[i]); i++; }
+			else { push(currentSegs, 'add', bMid[j]); push(mergedSegs, 'add', bMid[j]); j++; }
 		}
-		while (i < n) { push(baseSegs, 'del', aMid[i]); i++; }
-		while (j < m) { push(currentSegs, 'add', bMid[j]); j++; }
+		while (i < n) { push(baseSegs, 'del', aMid[i]); push(mergedSegs, 'del', aMid[i]); i++; }
+		while (j < m) { push(currentSegs, 'add', bMid[j]); push(mergedSegs, 'add', bMid[j]); j++; }
 		push(baseSegs, 'same', a.slice(aEnd + 1).join(''));
 		push(currentSegs, 'same', b.slice(bEnd + 1).join(''));
-		return { coarse: false, base: baseSegs, current: currentSegs };
+		push(mergedSegs, 'same', a.slice(aEnd + 1).join(''));
+		return { coarse: false, base: baseSegs, current: currentSegs, merged: mergedSegs };
 	},
 	wrapCount(line, maxWidth, measure) {
 		if (!(maxWidth > 0)) return 1;

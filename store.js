@@ -12,6 +12,7 @@ TS.state = {
 	settings: {
 		discrete: true,
 		wrap: true,
+		gitHistory: true,
 		sendToLLM: false,
 		llmFixSource: false,
 		llmTranslate: true,

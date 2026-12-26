@@ -24,6 +24,7 @@ const ed = TS.editor = {
 	mirror: null,
 	history: { left: null, right: null },
 	preview: null,
+	gutterPress: null,
 	onLinesChange: null,
 };
 
@@ -173,18 +174,39 @@ function createRow(index) {
 	return rowEl;
 }
 
-// Held-gutter preview paints segments only until release; selection is cleared
-// first because painted nodes do not map to current-line offsets.
+// A gutter preview is a view state, never the buffer: selection is cleared
+// first because painted segment nodes do not map to current-line offsets.
 function paintPreview(cell, preview) {
 	const nodes = preview.segs.map((seg) => {
-		if (seg.kind !== 'del') return document.createTextNode(seg.text);
+		if (seg.kind === 'same') return document.createTextNode(seg.text);
 		const span = document.createElement('span');
-		span.className = 'diffDel';
+		span.className = seg.kind === 'del' ? 'diffDel' : 'diffAdd';
 		span.textContent = seg.text;
 		return span;
 	});
 	cell._text.replaceChildren(...nodes, cell._break);
 	cell._previewKey = preview.key;
+}
+
+function buildPreviewSegs(mode, pairBase, added, text, removed) {
+	if (mode === 'base') {
+		if (pairBase !== undefined) return [{ kind: 'same', text: pairBase }];
+		return removed?.length ? [{ kind: 'same', text: removed.join('\n') }] : [];
+	}
+	const segs = pairBase !== undefined
+		? TS.core.wordDiff(pairBase, text).merged
+		: added ? TS.core.wordDiff('', text).merged
+		: text ? [{ kind: 'same', text }] : [];
+	if (removed?.length) segs.push({ kind: 'del', text: `${segs.length ? '\n' : ''}${removed.join('\n')}` });
+	return segs;
+}
+
+function previewHeightPx(segs) {
+	if (!ed.scrollEl || !curState().settings.wrap || textWidth() <= 0) return 0;
+	const plain = segs.map((seg) => seg.text).join('');
+	let lines = 0;
+	for (const line of plain.split('\n')) lines += TS.core.wrapCount(line, textWidth(), measure);
+	return lines * LINE_PX + PAD_Y;
 }
 
 function paintCurrent(cell, text) {
@@ -250,15 +272,14 @@ function updateRow(rowEl, index) {
 		const removed = diff?.removed.get(index);
 		const removedCount = removed?.length || 0;
 		const pairBase = diff?.pairs?.get(index);
-		const previewable = pairBase !== undefined || added;
+		const canPreview = pairBase !== undefined || added || removedCount > 0;
 		const preview = ed.preview;
-		const showingPreview = Boolean(preview && preview.side === part.side && preview.line === index && previewable);
+		const showingPreview = Boolean(preview && preview.side === part.side && preview.line === index && canPreview);
 		if (showingPreview) {
-			if (preview.segs === null || preview.pair !== pairBase || preview.current !== text) {
-				preview.pair = pairBase;
-				preview.current = text;
-				preview.segs = pairBase !== undefined ? TS.core.wordDiff(pairBase, text).base : [];
-				preview.key = JSON.stringify([part.side, index, pairBase ?? null, text]);
+			const key = JSON.stringify([part.side, index, preview.mode, pairBase ?? null, added, text, removed ?? null]);
+			if (preview.key !== key) {
+				preview.segs = buildPreviewSegs(preview.mode, pairBase, added, text, removed);
+				preview.key = key;
 			}
 			if (part.cell._previewKey !== preview.key) paintPreview(part.cell, preview);
 		} else if (part.cell._previewKey !== undefined) {
@@ -273,8 +294,7 @@ function updateRow(rowEl, index) {
 			part.ta._needsCheck = true;
 		}
 		const ownPx = sideHeight(part.side, index);
-		const previewPx = showingPreview && s.settings.wrap && textWidth() > 0
-			? TS.core.wrapCount(pairBase ?? '', textWidth(), measure) * LINE_PX + PAD_Y : ownPx;
+		const previewPx = showingPreview ? (previewHeightPx(preview.segs) || ownPx) : ownPx;
 		part.cell.style.transform = top;
 		part.cell.style.height = `${height}px`;
 		part.cell._text.style.height = `${previewPx}px`;
@@ -283,7 +303,9 @@ function updateRow(rowEl, index) {
 		part.cell.classList.toggle('missing', index >= lines.length);
 		part.cell.classList.toggle('activeCell', index === s.activeLine && s.activeSide === part.side);
 		part.cell.classList.toggle('previewing', showingPreview);
-		part.cell.classList.toggle('previewAdded', showingPreview && pairBase === undefined);
+		part.cell.classList.toggle('previewDiff', showingPreview && preview.mode === 'diff');
+		part.cell.classList.toggle('previewBase', showingPreview && preview.mode === 'base');
+		part.cell.classList.toggle('previewAdded', showingPreview && preview.mode === 'base' && pairBase === undefined && !removedCount);
 		part.gno.classList.toggle('previewing', showingPreview);
 		part.gno.classList.toggle('diffChanged', changed && !added);
 		part.gno.classList.toggle('diffAdded', added);
@@ -291,7 +313,14 @@ function updateRow(rowEl, index) {
 		part.cell.classList.toggle('diffChanged', changed && !added);
 		part.cell.classList.toggle('diffAdded', added);
 		const titleParts = [];
-		if (!showingPreview && previewable) titleParts.push('Click line number to preview previous version');
+		if (showingPreview) {
+			const closer = preview.pinned ? 'click line number again to close' : 'release to return to current';
+			titleParts.push(preview.mode === 'diff'
+				? `Inline diff vs previous version — ${closer} · Shift+click: previous version plain`
+				: `Previous version — ${closer} · Shift+click: inline diff`);
+		}
+		else if (canPreview) titleParts.push('Hold line number to compare with previous version · Shift+hold: previous version plain · click to pin');
+		else if (diff?.coarse && changed && !added) titleParts.push('Changed — too large for a word-level comparison');
 		if (removedCount) titleParts.push(`Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`);
 		if (titleParts.length) part.gno.title = titleParts.join('\n');
 		else part.gno.removeAttribute('title');
@@ -429,9 +458,19 @@ ed.setHistory = (side, diff) => {
 	ed.render();
 };
 
+const GUTTER_HOLD_MS = 350;
+
 function previewable(side, index) {
 	const diff = ed.history[side];
-	return Boolean(diff && (diff.pairs?.get(index) !== undefined || diff.added.has(index)));
+	return Boolean(diff && (diff.pairs?.get(index) !== undefined || diff.added?.has(index) || diff.removed?.get(index)?.length));
+}
+
+function showPreview(side, index, mode, pinned) {
+	ed.clearSelection?.({ render: false });
+	ed.setActive(index, side, { caret: 0, focus: false });
+	ed.preview = { side, line: index, mode, pinned, segs: null, key: '' };
+	ed.render();
+	ed.scrollEl?.focus({ preventScroll: true });
 }
 
 // A preview is a view state, not a selection: it stays on its line until the
@@ -442,18 +481,84 @@ ed.endPreview = () => {
 	ed.render();
 };
 
-function gutterClick(gno) {
-	const rowEl = gno.closest('.row');
-	const side = gno === rowEl._gL ? 'left' : 'right';
-	const index = Number(rowEl.dataset.idx);
-	const current = ed.preview;
-	const closing = current?.side === side && current.line === index;
-	const opening = !closing && previewable(side, index);
+function closePreviewToCell(side, index) {
+	ed.preview = null;
 	ed.clearSelection?.({ render: false });
-	ed.setActive(index, side, { caret: 0, focus: !opening });
-	ed.preview = opening ? { side, line: index, pair: undefined, current: undefined, segs: null, key: '' } : null;
+	ed.setActive(index, side, { caret: 0, focus: true });
+}
+
+function gutterOf(target) {
+	if (!(target instanceof Element)) return null;
+	const gno = target.closest('.gno');
+	const rowEl = gno?.closest('.row');
+	if (!rowEl) return null;
+	return { gno, side: gno === rowEl._gL ? 'left' : 'right', line: Number(rowEl.dataset.idx) };
+}
+
+// Press shows the preview at once: plain = inline diff, Shift = previous
+// version plain. A quick click pins it; holding past the threshold, or
+// releasing off the gutter, peeks only and lands the caret on that line.
+function gutterPointerDown(event) {
+	if (event.button !== 0 && event.pointerType === 'mouse') return;
+	const hit = gutterOf(event.target);
+	if (!hit || !previewable(hit.side, hit.line)) return;
+	const pinnedMode = ed.preview?.side === hit.side && ed.preview.line === hit.line && ed.preview.pinned ? ed.preview.mode : null;
+	ed.gutterPress = { ...hit, mode: event.shiftKey ? 'base' : 'diff', at: performance.now(), pointerId: event.pointerId, pinnedMode, swallow: false };
+	showPreview(hit.side, hit.line, ed.gutterPress.mode, false);
+}
+
+function gutterPointerUp(event) {
+	const press = ed.gutterPress;
+	if (!press || event.pointerId !== press.pointerId) return;
+	const onGutter = event.target instanceof Element && event.target.closest('.gno') === press.gno;
+	if (onGutter && performance.now() - press.at < GUTTER_HOLD_MS) return;
+	press.swallow = true;
+	ed.preview = null;
 	ed.render();
-	if (opening) ed.scrollEl.focus({ preventScroll: true });
+	focusCellNow(press.line, press.side, 0);
+	if (!onGutter) ed.gutterPress = null;
+}
+
+function cancelGutterPress() {
+	const press = ed.gutterPress;
+	const restored = press?.pinnedMode;
+	ed.gutterPress = null;
+	if (!press) return;
+	ed.preview = restored ? { side: press.side, line: press.line, mode: restored, pinned: true, segs: null, key: '' } : null;
+	ed.render();
+	if (restored) ed.scrollEl?.focus({ preventScroll: true });
+}
+
+function gutterShift(down) {
+	const press = ed.gutterPress;
+	if (!press || !ed.preview) return;
+	const mode = down ? 'base' : 'diff';
+	if (ed.preview.mode === mode) return;
+	press.mode = mode;
+	ed.preview.mode = mode;
+	ed.render();
+}
+
+function gutterClick(gno, event) {
+	const hit = gutterOf(gno);
+	if (!hit) return;
+	const { side, line: index } = hit;
+	const press = ed.gutterPress;
+	ed.gutterPress = null;
+	if (press && press.side === side && press.line === index) {
+		if (press.swallow) return;
+		if (!previewable(side, index)) { closePreviewToCell(side, index); return; }
+		if (press.pinnedMode && press.mode === press.pinnedMode) { closePreviewToCell(side, index); return; }
+		showPreview(side, index, press.mode, true);
+		return;
+	}
+	const mode = event?.shiftKey ? 'base' : 'diff';
+	const current = ed.preview;
+	if (current?.side === side && current.line === index && current.pinned && current.mode === mode) { closePreviewToCell(side, index); return; }
+	if (previewable(side, index)) { showPreview(side, index, mode, true); return; }
+	ed.preview = null;
+	ed.clearSelection?.({ render: false });
+	ed.setActive(index, side, { caret: 0, focus: true });
 }
 
 ed.rowEl = (index) => ed.rowsByIdx.get(index) || null;
@@ -573,6 +678,13 @@ function syncFromTextarea(ta) {
 }
 
 function cellKeydown(event) {
+	if (event.key === 'Tab' && event.target === ed.scrollEl) ed.endPreview();
+	if (event.key === 'Escape' && ed.preview) {
+		event.preventDefault();
+		if (ed.gutterPress) ed.gutterPress.swallow = true;
+		ed.endPreview();
+		return;
+	}
 	if (ed.selectionKeydown?.(event)) return;
 	const ta = event.target;
 	if (!(ta instanceof HTMLTextAreaElement)) return;
@@ -700,6 +812,15 @@ ed.init = (scrollEl) => {
 	ed.innerEl.addEventListener('mousedown', (event) => {
 		if (event.target.closest('.cbtn')) event.preventDefault();
 	});
+	ed.innerEl.addEventListener('pointerdown', gutterPointerDown);
+	window.addEventListener('pointerup', gutterPointerUp);
+	window.addEventListener('pointercancel', cancelGutterPress);
+	window.addEventListener('blur', cancelGutterPress);
+	window.addEventListener('keydown', (event) => { if (event.key === 'Shift') gutterShift(true); });
+	window.addEventListener('keyup', (event) => { if (event.key === 'Shift') gutterShift(false); });
+	ed.innerEl.addEventListener('contextmenu', (event) => {
+		if (event.target instanceof Element && event.target.closest('.gno')) event.preventDefault();
+	});
 	ed.innerEl.addEventListener('click', (event) => {
 		const btn = event.target.closest('.cbtn');
 		if (btn) {
@@ -709,7 +830,7 @@ ed.init = (scrollEl) => {
 		}
 		if (cellAt(event.target)) return;
 		const gno = event.target.closest('.gno');
-		if (gno) gutterClick(gno);
+		if (gno) gutterClick(gno, event);
 	});
 	ed.innerEl.addEventListener('scroll', (event) => {
 		const target = event.target;
