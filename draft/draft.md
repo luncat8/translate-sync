@@ -80,4 +80,8 @@ app replace text and it will contain
 left line5. '1.'
 right line5  'b.c2d'
 
+## launcher py script
+
+double click - start server and open browser.
+
 
