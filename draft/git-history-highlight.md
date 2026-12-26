@@ -8,7 +8,7 @@ typical use case:
 user have new text and want easy to see highlight what changed and navigate to next change to update translation.
 then after translation paste user want to see highlighted what changes was made in translation
 
-you may use git, some good dif lib, acorn or write own. think what is better for this.
+you may use git, some good dif lib, diff-match-patch or write own. think what is better for this.
 
 in git history mode :
 do not need separate textarea for diff comparison, instead:
