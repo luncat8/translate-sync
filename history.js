@@ -1,5 +1,5 @@
 // owns: browser Git history controls, per-session cache and diff recomputation
-// edit for: revision selectors, change navigation and save/commit wiring
+// edit for: revision selectors, change navigation, diff inspector and save/commit wiring
 (() => {
 	const $ = (id) => document.getElementById(id);
 	const panels = {
@@ -37,11 +37,57 @@
 	function updateNav(side) {
 		const panel = panels[side];
 		const rows = panel.diff?.changeRows;
-		const active = TS.state.activeLine;
-		const previous = element(side, 'prev');
-		const next = element(side, 'next');
-		previous.disabled = !enabled || !panel.selected || !rows?.some((row) => row < active);
-		next.disabled = !enabled || !panel.selected || !rows?.some((row) => row > active);
+		const disabled = !enabled || !panel.selected || !rows?.length;
+		element(side, 'prev').disabled = disabled;
+		element(side, 'next').disabled = disabled;
+		renderInspector(side);
+	}
+
+	function appendInspectorLine(box, prefix, segments, markKind, markClass) {
+		const div = document.createElement('div');
+		div.append(document.createTextNode(prefix));
+		for (const seg of segments) {
+			if (seg.kind === markKind) {
+				const span = document.createElement('span');
+				span.className = markClass;
+				span.textContent = seg.text;
+				div.append(span);
+			} else div.append(document.createTextNode(seg.text));
+		}
+		box.append(div);
+	}
+
+	function appendPlainLine(box, text) {
+		const div = document.createElement('div');
+		div.textContent = text;
+		box.append(div);
+	}
+
+	// The editor keeps one text node per cell for selection; word-level detail lives here instead.
+	function renderInspector(side) {
+		const box = element(side, 'diff');
+		if (!box) return;
+		const panel = panels[side];
+		const diff = panel.diff;
+		const line = TS.state.activeLine;
+		box.replaceChildren();
+		box.hidden = true;
+		if (!enabled || !panel.selected || !diff) return;
+		const pairBase = diff.pairs?.get(line);
+		const removed = diff.removed.get(line) || [];
+		const changed = Boolean(diff.changed.has(line));
+		if (!changed && !removed.length) return;
+		if (pairBase !== undefined) {
+			const segments = TS.core.wordDiff(pairBase, TS.state[side].lines[line] ?? '');
+			appendInspectorLine(box, '− ', segments.base, 'del', 'diffDel');
+			appendInspectorLine(box, '+ ', segments.current, 'add', 'diffAdd');
+		} else if (diff.added.has(line)) {
+			appendPlainLine(box, `+ ${TS.state[side].lines[line] ?? ''}`);
+		} else if (changed) {
+			appendPlainLine(box, `Changed (large region — word highlight unavailable): ${TS.state[side].lines[line] ?? ''}`);
+		}
+		for (const text of removed) appendPlainLine(box, `− ${text}`);
+		box.hidden = box.childElementCount === 0;
 	}
 
 	function updateControls() {
@@ -60,7 +106,10 @@
 			else if (enabled && !hasPath) message = 'Open a file to load history';
 			else if (enabled && panel.error) message = panel.error;
 			else if (enabled && panel.loading) message = 'Loading…';
-			else if (enabled && panel.selected) message = `${panel.selected.slice(0, 7)} compared with current`;
+			else if (enabled && panel.selected) {
+				const count = panel.diff?.changeRows.length;
+				message = `${panel.selected.slice(0, 7)} compared with current${count === undefined ? '' : ` · ${count} changed row${count === 1 ? '' : 's'}`}`;
+			}
 			else if (enabled) message = `${panel.revisions.length} revision${panel.revisions.length === 1 ? '' : 's'}`;
 			element(side, 'historyStatus').textContent = message;
 			updateNav(side);
@@ -98,7 +147,7 @@
 		if (!enabled || !panel.selected || panel.base === null) return;
 		panel.diff = TS.core.diffLines(TS.core.splitText(panel.base), TS.state[side].lines);
 		TS.editor.setHistory(side, panel.diff);
-		updateNav(side);
+		updateControls();
 	}
 
 	async function selectRevision(side, rev) {
@@ -141,7 +190,7 @@
 		}
 	}
 
-	async function refreshSide(side, preserve = false) {
+	async function refreshSide(side, preserve = false, autoLatest = false) {
 		const panel = panels[side];
 		const path = currentPath(side);
 		if (panel.path !== path) preserve = false;
@@ -170,7 +219,7 @@
 			const data = await TS.api.gitRevisions(path);
 			if (!requestCurrent(side, token, path)) return;
 			panel.revisions = Array.isArray(data.revisions) ? data.revisions : [];
-			const wanted = preserve ? panel.selected : '';
+			const wanted = preserve ? panel.selected : autoLatest ? panel.revisions[0]?.rev || '' : '';
 			panel.selected = panel.revisions.some((entry) => entry.rev === wanted) ? wanted : '';
 			if (!panel.selected) clearDiff(side);
 			panel.loading = false;
@@ -213,7 +262,7 @@
 			for (const side of ['left', 'right']) resetPanel(side);
 			return;
 		}
-		await Promise.all(['left', 'right'].map((side) => refreshSide(side)));
+		await Promise.all(['left', 'right'].map((side) => refreshSide(side, false, true)));
 	}
 
 	function disable() {
@@ -238,16 +287,8 @@
 	}
 
 	function navigate(side, direction) {
-		const rows = panels[side].diff?.changeRows;
-		if (!rows?.length) return;
-		const active = TS.state.activeLine;
-		let target;
-		if (direction > 0) {
-			for (const row of rows) if (row > active) { target = row; break; }
-		} else {
-			for (let i = rows.length - 1; i >= 0; i--) if (rows[i] < active) { target = rows[i]; break; }
-		}
-		if (target === undefined) return;
+		const target = TS.core.nextChangeRow(panels[side].diff?.changeRows, TS.state.activeLine, direction);
+		if (target === null) return;
 		TS.editor.setActive(target, side, { caret: 0, scroll: true, focus: true });
 		updateNav(side);
 	}

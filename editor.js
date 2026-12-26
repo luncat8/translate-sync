@@ -1,5 +1,5 @@
 // owns: virtualized paired renderer, native cell editing and scrolling
-// edit for: row heights, caret navigation, split/merge, center-copy buttons
+// edit for: row heights, caret navigation, split/merge, center-copy buttons, history markers
 const LINE_PX = 18;
 const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -207,14 +207,17 @@ function updateRow(rowEl, index) {
 		part.gno.classList.toggle('diffRemoved', removedCount > 0);
 		part.cell.classList.toggle('diffChanged', changed && !added);
 		part.cell.classList.toggle('diffAdded', added);
+		const pairBase = diff?.pairs?.get(index);
+		const titleParts = [];
+		if (pairBase !== undefined) titleParts.push(`Was: ${pairBase}`);
+		if (removedCount) titleParts.push(`Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`);
+		if (titleParts.length) part.gno.title = titleParts.join('\n');
+		else part.gno.removeAttribute('title');
 		if (removedCount) {
-			const label = `Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`;
 			part.gno.dataset.removed = String(removedCount);
-			part.gno.title = label;
-			part.cell.title = label;
+			part.cell.title = `Removed ${removedCount} line${removedCount === 1 ? '' : 's'}:\n${removed.join('\n')}`;
 		} else {
 			delete part.gno.dataset.removed;
-			part.gno.removeAttribute('title');
 			part.cell.removeAttribute('title');
 		}
 	}
