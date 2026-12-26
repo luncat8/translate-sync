@@ -191,6 +191,73 @@ test('diff handles multiple changed rows and empty inputs', () => {
 	assert.deepEqual(removed.removed.get(0), ['a']);
 });
 
+test('diff pairs modified rows with their historical line', () => {
+	const edited = core.diffLines(['a', 'b', 'c'], ['a', 'B', 'c']);
+	assert.equal(edited.pairs.get(1), 'b');
+	assert.equal(edited.pairs.size, 1);
+	const inserted = core.diffLines(['a', 'c'], ['a', 'b', 'c']);
+	assert.equal(inserted.pairs.size, 0);
+	const grown = core.diffLines(['a', 'old', 'z'], ['a', 'new1', 'new2', 'z']);
+	assert.equal(grown.pairs.get(1), 'old');
+	assert.equal(grown.pairs.has(2), false);
+	assert.deepEqual([...grown.added], [2]);
+	const coarse = core.diffLines(['a', 'b', 'c', 'd'], ['w', 'x', 'y', 'z'], { maxCells: 3 });
+	assert.equal(coarse.pairs.size, 0);
+});
+
+test('word diff marks identical, changed, inserted and deleted words', () => {
+	const same = core.wordDiff('a b  c', 'a b  c');
+	assert.equal(same.coarse, false);
+	assert.deepEqual(same.base, [{ kind: 'same', text: 'a b  c' }]);
+	assert.deepEqual(same.current, [{ kind: 'same', text: 'a b  c' }]);
+	const changed = core.wordDiff('the quick brown fox', 'the slow brown fox');
+	assert.deepEqual(changed.base, [
+		{ kind: 'same', text: 'the ' },
+		{ kind: 'del', text: 'quick' },
+		{ kind: 'same', text: ' brown fox' },
+	]);
+	assert.deepEqual(changed.current, [
+		{ kind: 'same', text: 'the ' },
+		{ kind: 'add', text: 'slow' },
+		{ kind: 'same', text: ' brown fox' },
+	]);
+	const inserted = core.wordDiff('a c', 'a b c');
+	assert.deepEqual(inserted.base, [{ kind: 'same', text: 'a c' }]);
+	assert.deepEqual(inserted.current, [
+		{ kind: 'same', text: 'a ' },
+		{ kind: 'add', text: 'b ' },
+		{ kind: 'same', text: 'c' },
+	]);
+	const deleted = core.wordDiff('a b c', 'a c');
+	assert.deepEqual(deleted.current, [{ kind: 'same', text: 'a c' }]);
+	assert.deepEqual(deleted.base, [
+		{ kind: 'same', text: 'a ' },
+		{ kind: 'del', text: 'b ' },
+		{ kind: 'same', text: 'c' },
+	]);
+});
+
+test('word diff falls back to whole-line segments over its work cap', () => {
+	const diff = core.wordDiff('a b c d', 'w x y z', { maxCells: 3 });
+	assert.equal(diff.coarse, true);
+	assert.deepEqual(diff.base, [{ kind: 'del', text: 'a b c d' }]);
+	assert.deepEqual(diff.current, [{ kind: 'add', text: 'w x y z' }]);
+	assert.deepEqual(core.wordDiff('', 'new').current, [{ kind: 'add', text: 'new' }]);
+});
+
+test('next change row steps forward and backward and wraps at both ends', () => {
+	const rows = [2, 5, 9];
+	assert.equal(core.nextChangeRow(rows, 2, 1), 5);
+	assert.equal(core.nextChangeRow(rows, 9, 1), 2);
+	assert.equal(core.nextChangeRow(rows, 0, 1), 2);
+	assert.equal(core.nextChangeRow(rows, 9, -1), 5);
+	assert.equal(core.nextChangeRow(rows, 2, -1), 9);
+	assert.equal(core.nextChangeRow(rows, 100, -1), 9);
+	assert.equal(core.nextChangeRow([], 0, 1), null);
+	assert.equal(core.nextChangeRow([3], 3, 1), 3);
+	assert.equal(core.nextChangeRow([3], 3, -1), 3);
+});
+
 test('diff uses a coarse middle fallback when its work cap is exceeded', () => {
 	const diff = core.diffLines(['a', 'b', 'c', 'd'], ['w', 'x', 'y', 'z'], { maxCells: 3 });
 	assert.equal(diff.coarse, true);

@@ -44,7 +44,7 @@ function parseRevisions(output) {
 		const rev = parts.shift() || '';
 		if (!REVISION_RE.test(rev)) continue;
 		const date = parts.shift() || '';
-		const subject = parts.join('\x1f');
+		const subject = parts.join('\x1f') || '(no message)';
 		const paths = nul < 0 ? [] : chunk.slice(nul + 1).split('\0').filter(Boolean)
 			.map((entry) => entry.replace(/^\r?\n/, ''));
 		if (!paths[0]) continue;
@@ -114,6 +114,8 @@ class GitService {
 	}
 
 	async init() {
+		const status = await this.status();
+		if (status.repo) return status;
 		await runGit(this.root, ['init']);
 		for (const [key, value] of [['user.name', 'translate-sync'], ['user.email', 'translate-sync@local']]) {
 			let current = '';
@@ -132,10 +134,17 @@ class GitService {
 		return parseRevisions(output);
 	}
 
+	// git log fails on an unborn HEAD; a fresh repository simply has no revisions yet.
+	async revisionList(context) {
+		try { await runGit(this.root, ['rev-parse', '--verify', '-q', 'HEAD']); }
+		catch { return []; }
+		return this.list(context);
+	}
+
 	async revisions(rel) {
 		const context = await this.context(rel);
 		if (!context.repo) return { repo: false, revisions: [] };
-		try { return { repo: true, revisions: await this.list(context) }; }
+		try { return { repo: true, revisions: await this.revisionList(context) }; }
 		catch (error) { throw gitError(error.message || 'could not read Git history'); }
 	}
 
@@ -144,7 +153,7 @@ class GitService {
 		const context = await this.context(rel);
 		if (!context.repo) throw gitError('not a git repository; initialize it first', 409);
 		let revisions;
-		try { revisions = await this.list(context); }
+		try { revisions = await this.revisionList(context); }
 		catch (error) { throw gitError(error.message || 'could not read Git history'); }
 		const entry = revisions.find((item) => item.rev === rev.toLowerCase());
 		if (!entry) throw gitError('revision not found for this file', 404);

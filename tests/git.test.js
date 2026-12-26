@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { GitService } = require('../git.js');
+const { GitService, parseRevisions } = require('../git.js');
 
 function git(root, ...args) {
 	return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
@@ -96,6 +96,24 @@ test('commit reports when the buffer could not be saved', async (t) => {
 	const { service } = await initialized(t);
 	service.write = async () => { throw new Error('disk full'); };
 	await assert.rejects(service.commit('a.txt', 'message', 'text'), (error) => error.message === 'disk full' && error.saved === false);
+});
+
+test('a freshly initialized repository has an empty history, not an error', async (t) => {
+	const { root, service } = await initialized(t);
+	assert.equal((await service.status()).repo, true);
+	assert.deepEqual(await service.revisions('a.txt'), { repo: true, revisions: [] });
+	await assert.rejects(service.show('a.txt', '0'.repeat(40)), /not found/);
+	git(root, 'config', 'user.name', 'someone-else');
+	await service.init();
+	assert.equal(git(root, 'config', '--get', 'user.name'), 'someone-else');
+});
+
+test('revision parsing labels an empty commit subject', () => {
+	const rev = 'a'.repeat(40);
+	const output = `\x1e${rev}\x1f2026-01-01T00:00:00+00:00\x1f\0a.txt\0`;
+	assert.deepEqual(parseRevisions(output), [
+		{ rev, path: 'a.txt', date: '2026-01-01T00:00:00+00:00', subject: '(no message)' },
+	]);
 });
 
 test('a parent repository is not adopted by a separate workspace', async (t) => {

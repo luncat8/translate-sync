@@ -1,5 +1,5 @@
 // owns: pure text logic shared by browser and Node tests
-// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation
+// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff
 const TS = (typeof window !== 'undefined' ? window : globalThis).TS ||= {};
 
 function attachRemoved(result, lines, currentEnd, currentLength) {
@@ -14,7 +14,11 @@ function applyDiffHunk(a, b, aStart, aEnd, bStart, bEnd, offset, currentLength, 
 	const baseCount = aEnd - aStart;
 	const currentCount = bEnd - bStart;
 	const paired = Math.min(baseCount, currentCount);
-	for (let i = 0; i < paired; i++) result.changed.add(offset + bStart + i);
+	for (let i = 0; i < paired; i++) {
+		const row = offset + bStart + i;
+		result.changed.add(row);
+		result.pairs.set(row, a[aStart + i]);
+	}
 	for (let i = paired; i < currentCount; i++) {
 		result.changed.add(offset + bStart + i);
 		result.added.add(offset + bStart + i);
@@ -153,7 +157,7 @@ TS.core = {
 	diffLines(base, current, options = {}) {
 		const a = base || [];
 		const b = current || [];
-		const result = { changed: new Set(), added: new Set(), removed: new Map(), coarse: false };
+		const result = { changed: new Set(), added: new Set(), removed: new Map(), pairs: new Map(), coarse: false };
 		let prefix = 0;
 		while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
 		let aEnd = a.length - 1;
@@ -203,6 +207,71 @@ TS.core = {
 		if (aHunk < n || bHunk < m)
 			applyDiffHunk(aMiddle, bMiddle, aHunk, n, bHunk, m, prefix, b.length, result);
 		return finishDiff(result);
+	},
+	nextChangeRow(rows, active, dir) {
+		if (!rows?.length) return null;
+		if (dir > 0) {
+			for (const row of rows) if (row > active) return row;
+			return rows[0];
+		}
+		for (let i = rows.length - 1; i >= 0; i--) if (rows[i] < active) return rows[i];
+		return rows[rows.length - 1];
+	},
+	wordDiff(base, current, options = {}) {
+		const baseText = String(base ?? '');
+		const currentText = String(current ?? '');
+		const tokenize = (line) => line.match(/\s+|\S+/g) || [];
+		const a = tokenize(baseText);
+		const b = tokenize(currentText);
+		const push = (segs, kind, text) => {
+			if (!text) return;
+			const last = segs[segs.length - 1];
+			if (last?.kind === kind) last.text += text;
+			else segs.push({ kind, text });
+		};
+		let prefix = 0;
+		while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+		let aEnd = a.length - 1;
+		let bEnd = b.length - 1;
+		while (aEnd >= prefix && bEnd >= prefix && a[aEnd] === b[bEnd]) { aEnd--; bEnd--; }
+		const aMid = a.slice(prefix, aEnd + 1);
+		const bMid = b.slice(prefix, bEnd + 1);
+		const cap = Number.isFinite(options?.maxCells) ? Math.max(1, options.maxCells) : 1000000;
+		if (aMid.length * bMid.length > cap) {
+			return {
+				coarse: true,
+				base: baseText ? [{ kind: 'del', text: baseText }] : [],
+				current: currentText ? [{ kind: 'add', text: currentText }] : [],
+			};
+		}
+		const baseSegs = [];
+		const currentSegs = [];
+		push(baseSegs, 'same', a.slice(0, prefix).join(''));
+		push(currentSegs, 'same', b.slice(0, prefix).join(''));
+		const n = aMid.length;
+		const m = bMid.length;
+		const width = m + 1;
+		const table = new Uint32Array((n + 1) * width);
+		for (let i = n - 1; i >= 0; i--) {
+			for (let j = m - 1; j >= 0; j--) {
+				const at = i * width + j;
+				table[at] = aMid[i] === bMid[j]
+					? table[(i + 1) * width + j + 1] + 1
+					: Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+			}
+		}
+		let i = 0;
+		let j = 0;
+		while (i < n && j < m) {
+			if (aMid[i] === bMid[j]) { push(baseSegs, 'same', aMid[i]); push(currentSegs, 'same', bMid[j]); i++; j++; continue; }
+			if (table[(i + 1) * width + j] >= table[i * width + j + 1]) { push(baseSegs, 'del', aMid[i]); i++; }
+			else { push(currentSegs, 'add', bMid[j]); j++; }
+		}
+		while (i < n) { push(baseSegs, 'del', aMid[i]); i++; }
+		while (j < m) { push(currentSegs, 'add', bMid[j]); j++; }
+		push(baseSegs, 'same', a.slice(aEnd + 1).join(''));
+		push(currentSegs, 'same', b.slice(bEnd + 1).join(''));
+		return { coarse: false, base: baseSegs, current: currentSegs };
 	},
 	wrapCount(line, maxWidth, measure) {
 		if (!(maxWidth > 0)) return 1;
