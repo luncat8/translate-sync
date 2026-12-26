@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Split Editor — dual-pane text editor with git history</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="app-bar">
+  <span class="brand">Split Editor</span>
+  <label class="chk" title="soft-wrap long lines"><input type="checkbox" id="chkWrap"> wrap long lines</label>
+  <label class="chk" title="scroll snaps to whole lines"><input type="checkbox" id="chkDiscrete"> discrete scroll by lines</label>
+  <button class="btn small ghost" id="btnPanel" title="show / hide the GUI test panel">GUI test</button>
+  <span class="conn" id="conn">checking server...</span>
+</header>
+
+<main class="panes" id="panes">
+  <!-- left pane, separator and right pane are built by app.js -->
+</main>
+
+<section class="testpanel" id="testPanel">
+  <div class="tp-head">
+    <b>GUI test</b>
+    <span class="tp-note">fill &rarr; copy &rarr; inspect (deterministic clipboard via override)</span>
+  </div>
+  <div class="tp-body">
+
+    <div class="tp-col">
+      <div class="tp-label">editor contents (fill)</div>
+      <div class="tp-lab">left</div>
+      <textarea id="tpLeft" spellcheck="false"></textarea>
+      <div class="tp-lab">right</div>
+      <textarea id="tpRight" spellcheck="false"></textarea>
+      <div class="tp-row">
+        <button id="tpApply" class="btn small">Apply &rarr; editors</button>
+        <button id="tpRefresh" class="btn small">Refresh &larr;</button>
+        <button id="tpExample" class="btn small">Load example</button>
+      </div>
+    </div>
+
+    <div class="tp-col">
+      <div class="tp-label">cursor &amp; actions</div>
+      <div class="tp-row">
+        <select id="tpSide"><option value="left">left</option><option value="right">right</option></select>
+        line <input id="tpLine" type="number" min="1" value="5" style="width:56px">
+        col <input id="tpCol" type="number" min="0" value="3" style="width:56px">
+      </div>
+      <button id="tpSetCursor" class="btn small">Set cursor</button>
+      <div class="tp-readout" id="tpReadout">&mdash;</div>
+      <button id="tpCopy1" class="btn small">Ctrl+1 copy lines</button>
+      <button id="tpCopy2" class="btn small">Ctrl+2 copy sentences</button>
+      <button id="tpPaste3" class="btn small">Ctrl+3 paste</button>
+    </div>
+
+    <div class="tp-col">
+      <div class="tp-label">clipboard</div>
+      <textarea id="tpClip" spellcheck="false"></textarea>
+      <div class="tp-row">
+        <button id="tpUseClip" class="btn small">Use as clipboard</button>
+        <button id="tpClearOv" class="btn small">Clear override</button>
+      </div>
+      <div class="tp-ov" id="tpOv">override: off</div>
+    </div>
+
+    <div class="tp-col wide">
+      <div class="tp-label">log &amp; assertions</div>
+      <div class="tp-row">
+        <button id="tpRunTest" class="btn small primary">Run example test</button>
+        <button id="tpRunWrap" class="btn small primary">Run wrap-sync test</button>
+      </div>
+      <div class="tp-log" id="tpLog"></div>
+    </div>
+
+  </div>
+</section>
+
+<dialog id="dlg">
+  <div class="dlg-head">Open file for pane: <b id="dlgTarget">left</b></div>
+  <div class="tp-row dlg-row-top">
+    <input id="dlgPath" class="dlg-path" spellcheck="false" placeholder="absolute path (file or directory)">
+    <button class="btn small" id="dlgListBtn">List</button>
+  </div>
+  <div class="dlg-list" id="dlgList"></div>
+  <div class="tp-row dlg-row-bottom">
+    <span class="dlg-hint">click a directory to list it, click a file to open it</span>
+    <button class="btn small" id="dlgOpenBtn">Open</button>
+    <button class="btn small" id="dlgCancelBtn">Cancel</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
