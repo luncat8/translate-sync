@@ -13,11 +13,19 @@ function sideText(side, index) {
 	return state[side].lines[index] ?? '';
 }
 
+function selectionPoint() {
+	const ta = document.activeElement;
+	if (ta instanceof HTMLTextAreaElement && ta.dataset.side && ta.closest('.row'))
+		return { side: ta.dataset.side, line: Number(ta.closest('.row').dataset.idx), offset: ta.selectionStart ?? 0 };
+	return { side: state.activeSide, line: state.activeLine, offset: state.caret[state.activeSide] };
+}
+
 function sentenceInfo() {
-	const line = sideText(state.activeSide, state.activeLine);
+	const point = selectionPoint();
+	const line = sideText(point.side, point.line);
 	const spans = core.sentenceSpans(line);
-	const span = core.spanAtOffset(line, state.caret[state.activeSide]);
-	return { spans, span, ordinal: span ? span.index : -1 };
+	const span = core.spanAtOffset(line, point.offset);
+	return { side: point.side, line: point.line, spans, span, ordinal: span ? span.index : -1 };
 }
 
 function updateStatus(extra) {
@@ -27,7 +35,7 @@ function updateStatus(extra) {
 		? `copied ${state.lastCopy.kind} @ line ${state.lastCopy.line + 1}${state.lastCopy.kind === 'sentence' ? ` #${state.lastCopy.seg + 1}` : ''}`
 		: 'nothing copied yet';
 	const dirty = ['left', 'right'].filter((side) => state[side].dirty).join(', ');
-	setStatus(extra || `Line ${state.activeLine + 1} · ${state.activeSide} · ${seg} · ${copied}${dirty ? ` · unsaved: ${dirty}` : ''}`);
+	setStatus(extra || `Line ${info.line + 1} · ${info.side} · ${seg} · ${copied}${dirty ? ` · unsaved: ${dirty}` : ''}`);
 	updateSaveButtons();
 }
 
@@ -57,7 +65,7 @@ async function writeClipboard(text) {
 }
 
 function copyOnly(kind) {
-	const line = state.activeLine;
+	const line = selectionPoint().line;
 	if (kind === 'line') {
 		state.lastCopy = { kind, line, seg: null };
 	} else {
@@ -292,10 +300,10 @@ async function runGuiChecks() {
 		TS.editor.setLineText('right', 350, 'b.c.d');
 		TS.editor.setActive(350, 'left', { caret: 3 });
 		const copied = copyOnly('sentence');
-		assert(copied === core.formatClipboard('222', 'c'), `copied ${JSON.stringify(copied)}`);
+		assert(copied === core.formatClipboard('222', 'c.'), `copied ${JSON.stringify(copied)}`);
 		assert(applyPasteText(core.formatClipboard('', 'c2')), 'paste was rejected');
 		assert(sideText('left', 350) === '1.', `left is "${sideText('left', 350)}"`);
-		assert(sideText('right', 350) === 'b.c2.d', `right is "${sideText('right', 350)}"`);
+		assert(sideText('right', 350) === 'b.c2d', `right is "${sideText('right', 350)}"`);
 	});
 	await check('line copy/paste replaces both lines', async () => {
 		TS.editor.setLineText('left', 350, 'hello left');
@@ -316,18 +324,30 @@ async function runGuiChecks() {
 		TS.editor.copyLineAcross('right', true);
 		assert(state.left.lines.length === before + 1, 'insert did not add a line');
 		assert(sideText('left', 350) === 'insert me' && sideText('left', 351) === 'from left', 'insert did not shift content down');
+		TS.editor.setLines('right', ['r0']);
+		TS.editor.setActive(4, 'left', { caret: 0 });
+		TS.editor.copyLineAcross('left', false);
+		assert(state.right.lines.length === 5 && sideText('right', 2) === '' && sideText('right', 4) === sideText('left', 4), 'replace did not pad missing lines');
+		TS.editor.setLines('right', ['r0']);
+		TS.editor.setActive(3, 'left', { caret: 0 });
+		TS.editor.copyLineAcross('left', true);
+		assert(state.right.lines.length === 4 && sideText('right', 3) === sideText('left', 3), 'insert did not pad missing lines');
 	});
 	await check('Enter splits and Backspace merges a line', async () => {
 		TS.editor.setLineText('left', 350, 'abcd');
 		TS.editor.focusCell(350, 'left', 2);
 		const row = TS.editor.rowEl(350);
 		assert(row, 'row 350 is not rendered for editing');
+		TS.editor.setLineText('right', 350, 'long paired line '.repeat(30));
+		TS.editor.render();
+		assert(row._taL.style.height === '22px', `short cell height is ${row._taL.style.height} next to a long paired line, expected one row (22px)`);
 		row._taL.value = 'ab\ncd';
 		row._taL.setSelectionRange(5, 5);
 		row._taL.dispatchEvent(new Event('input', { bubbles: true }));
 		assert(sideText('left', 350) === 'ab' && sideText('left', 351) === 'cd', `split gave "${sideText('left', 350)}"/"${sideText('left', 351)}"`);
 		const rowNow = TS.editor.rowEl(351);
 		assert(rowNow, 'row 351 is not rendered after split');
+		assert(rowNow._taL.style.height === '22px', `new line cell height is ${rowNow._taL.style.height}, expected one row (22px)`);
 		rowNow._taL.setSelectionRange(0, 0);
 		rowNow._taL.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
 		assert(sideText('left', 350) === 'abcd', `merge gave "${sideText('left', 350)}"`);

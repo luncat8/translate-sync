@@ -22,11 +22,12 @@ TS.core = {
 	sentenceSpans(line) {
 		const out = [];
 		let start = 0;
-		for (let i = 0; i <= line.length; i++) {
-			if (i !== line.length && line[i] !== '.') continue;
-			if (i > start) out.push({ start, end: i, text: line.slice(start, i) });
+		for (let i = 0; i < line.length; i++) {
+			if (line[i] !== '.') continue;
+			if (i + 1 > start && line.slice(start, i) !== '') out.push({ start, end: i + 1, text: line.slice(start, i + 1) });
 			start = i + 1;
 		}
+		if (start < line.length) out.push({ start, end: line.length, text: line.slice(start) });
 		return out;
 	},
 	spanAtOffset(line, offset) {
@@ -63,8 +64,10 @@ TS.core = {
 		const out = lines.slice();
 		const parts = String(text).split(/\r\n|\r|\n/);
 		if (index < 0) return out;
-		if (index >= out.length) out.push(...parts);
-		else out.splice(index, 1, ...parts);
+		if (index >= out.length) {
+			while (out.length < index) out.push('');
+			out.push(...parts);
+		} else out.splice(index, 1, ...parts);
 		return out;
 	},
 	replaceSentence(lines, index, ordinal, text) {
@@ -72,7 +75,9 @@ TS.core = {
 		if (index < 0) return out;
 		const replacement = String(text);
 		if (index >= out.length) {
-			if (replacement !== '') out.push(...replacement.split(/\r\n|\r|\n/));
+			if (replacement === '') return out;
+			while (out.length < index) out.push('');
+			out.push(...replacement.split(/\r\n|\r|\n/));
 			return out;
 		}
 		const line = out[index];

@@ -154,7 +154,7 @@ function updateRow(rowEl, index) {
 			part.ta.value = text;
 			part.ta._needsCheck = true;
 		}
-		part.ta.style.height = `${height}px`;
+		part.ta.style.height = `${sideHeight(part.side, index)}px`;
 		part.cell.classList.toggle('missing', index >= lines.length);
 		part.cell.classList.toggle('activeCell', index === s.activeLine && s.activeSide === part.side);
 	}
@@ -297,7 +297,8 @@ ed.copyLineAcross = (fromSide, insert) => {
 	const source = s[fromSide].lines[index] ?? '';
 	if (insert) {
 		const dest = s[toSide].lines.slice();
-		dest.splice(Math.min(index, dest.length), 0, source);
+		while (dest.length < index) dest.push('');
+		dest.splice(index, 0, source);
 		ed.setLines(toSide, dest);
 	} else {
 		ed.setLines(toSide, TS.core.replaceLine(s[toSide].lines, index, source));

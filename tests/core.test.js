@@ -11,22 +11,27 @@ test('split/join round-trips a trailing newline', () => {
 	assert.deepEqual(core.splitText(''), ['']);
 });
 
-test('sentence spans skip empty runs and keep offsets', () => {
+test('sentence spans include the terminating dot and skip empty runs', () => {
 	assert.deepEqual(core.sentenceSpans('a..b.'), [
-		{ start: 0, end: 1, text: 'a' },
-		{ start: 3, end: 4, text: 'b' },
+		{ start: 0, end: 2, text: 'a.' },
+		{ start: 3, end: 5, text: 'b.' },
 	]);
 	assert.deepEqual(core.sentenceSpans('...'), []);
 	assert.deepEqual(core.sentenceSpans('1.222'), [
-		{ start: 0, end: 1, text: '1' },
+		{ start: 0, end: 2, text: '1.' },
 		{ start: 2, end: 5, text: '222' },
+	]);
+	assert.deepEqual(core.sentenceSpans('b.c.d'), [
+		{ start: 0, end: 2, text: 'b.' },
+		{ start: 2, end: 4, text: 'c.' },
+		{ start: 4, end: 5, text: 'd' },
 	]);
 });
 
-test('span at offset: dot picks the following sentence', () => {
+test('span at offset: caret selects its sentence, dot belongs to the preceding one', () => {
 	assert.equal(core.spanAtOffset('1.222', 3).text, '222');
-	assert.equal(core.spanAtOffset('1.222', 1).text, '222');
-	assert.equal(core.spanAtOffset('1.222', 0).text, '1');
+	assert.equal(core.spanAtOffset('1.222', 1).text, '1.');
+	assert.equal(core.spanAtOffset('1.222', 0).text, '1.');
 	assert.equal(core.spanAtOffset('1.222', 5).text, '222');
 	assert.equal(core.spanAtOffset('1.222', 3).index, 1);
 	assert.equal(core.spanAtOffset('a..b', 2).text, 'b');
@@ -49,7 +54,15 @@ test('draft example: sentence paste with empty left side', () => {
 	const left = core.applyPaste(['x', '1.222'], copy, parsed.left);
 	const right = core.applyPaste(['y', 'b.c.d'], copy, parsed.right);
 	assert.deepEqual(left, ['x', '1.']);
-	assert.deepEqual(right, ['y', 'b.c2.d']);
+	assert.deepEqual(right, ['y', 'b.c2d']);
+});
+
+test('paste pads missing lines up to the target index', () => {
+	const lineCopy = { kind: 'line', line: 3, seg: null };
+	assert.deepEqual(core.applyPaste(['a'], lineCopy, 'x'), ['a', '', '', 'x']);
+	const sentenceCopy = { kind: 'sentence', line: 2, seg: 0 };
+	assert.deepEqual(core.applyPaste(['a'], sentenceCopy, 'hey.'), ['a', '', 'hey.']);
+	assert.deepEqual(core.applyPaste(['a'], sentenceCopy, ''), ['a']);
 });
 
 test('line paste replaces both sides and splits multi-line text', () => {
@@ -64,9 +77,10 @@ test('missing sentence ordinal appends at end of line', () => {
 	assert.deepEqual(core.applyPaste(['a.b'], copy, 'z'), ['a.bz']);
 });
 
-test('sentence paste preserves dots and splits multi-line replacements', () => {
+test('sentence paste replaces the whole dot-terminated segment and splits multi-line replacements', () => {
 	const copy = { kind: 'sentence', line: 0, seg: 1 };
-	assert.deepEqual(core.applyPaste(['a.b.c'], copy, 'x\ny'), ['a.x', 'y.c']);
+	assert.deepEqual(core.applyPaste(['a.b.c'], copy, 'x\ny'), ['a.x', 'yc']);
+	assert.deepEqual(core.applyPaste(['a.b.c'], copy, 'x.'), ['a.x.c']);
 });
 
 test('wrap count with a fake 10px-per-char measurer', () => {
