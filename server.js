@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { GitService } = require('./git.js');
+const linkFile = require('./link-file.js');
 
 const ROOT = process.env.TS_ROOT ? path.resolve(process.env.TS_ROOT) : __dirname;
 const MAX_BODY = 21 * 1024 * 1024;
@@ -12,6 +13,7 @@ const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const gitService = new GitService(ROOT, writeAtomic);
+const linkTasks = new Map();
 const LLM_SERVERS = [
 	{ id: 'unsloth', label: 'Unsloth Desktop', baseUrl: 'http://127.0.0.1:8888/v1' },
 	{ id: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
@@ -116,7 +118,73 @@ async function handleWrite(req, res) {
 	try { stat = await fs.promises.stat(abs); } catch { stat = null; }
 	if (stat?.isDirectory()) return sendJson(res, 400, { error: 'path is a directory' });
 	await writeAtomic(abs, data.text);
-	return sendJson(res, 200, { ok: true, size: Buffer.byteLength(data.text, 'utf8') });
+	return sendJson(res, 200, { ok: true, path: relOf(abs), size: Buffer.byteLength(data.text, 'utf8') });
+}
+
+function linkContext(left, right) {
+	if (typeof left !== 'string' || !left || typeof right !== 'string' || !right || left.includes('\0') || right.includes('\0')) {
+		const error = new Error('left and right file paths are required');
+		error.status = 400;
+		throw error;
+	}
+	const a = resolveInRoot(left);
+	const b = resolveInRoot(right);
+	if (!a || !b || a === ROOT || b === ROOT) {
+		const error = new Error('path is outside the root');
+		error.status = 403;
+		throw error;
+	}
+	const paths = [relOf(a), relOf(b)];
+	const abs = path.join(ROOT, linkFile.LINK_DIR, linkFile.fileName(...paths));
+	return { abs, left: paths[0], right: paths[1] };
+}
+
+function queueLink(abs, action) {
+	const previous = linkTasks.get(abs) || Promise.resolve();
+	const task = previous.catch(() => {}).then(action);
+	linkTasks.set(abs, task);
+	const clear = () => { if (linkTasks.get(abs) === task) linkTasks.delete(abs); };
+	task.then(clear, clear);
+	return task;
+}
+
+async function readLinkFile(abs) {
+	try {
+		const stat = await fs.promises.stat(abs);
+		if (!stat.isFile()) {
+			const error = new Error('link path is not a file');
+			error.status = 400;
+			throw error;
+		}
+		if (stat.size > MAX_FILE) {
+			const error = new Error('link file too large');
+			error.status = 413;
+			throw error;
+		}
+		return await fs.promises.readFile(abs, 'utf8');
+	} catch (error) {
+		if (error.code === 'ENOENT') return '';
+		throw error;
+	}
+}
+
+async function handleLinks(req, res, url) {
+	let body = null;
+	if (req.method === 'POST') {
+		try { body = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
+		if (!body?.pairs || typeof body.pairs !== 'object' || Array.isArray(body.pairs))
+			return sendJson(res, 400, { error: 'pairs must be an object' });
+	}
+	const context = linkContext(body ? body.left : url.searchParams.get('left'), body ? body.right : url.searchParams.get('right'));
+	await gitService.assertRealInside(context.abs);
+	const pairs = await queueLink(context.abs, async () => {
+		if (req.method === 'GET') return linkFile.parse(await readLinkFile(context.abs));
+		const grouped = linkFile.normalize(body.pairs);
+		const next = body.merge ? linkFile.merge(linkFile.parse(await readLinkFile(context.abs)), grouped) : grouped;
+		await writeAtomic(context.abs, linkFile.format(next));
+		return next;
+	});
+	return sendJson(res, 200, { path: relOf(context.abs), pairs });
 }
 
 async function handleGitCommit(req, res) {
@@ -285,6 +353,7 @@ const server = http.createServer(async (req, res) => {
 		if (req.method === 'GET' && url.pathname === '/api/list') return await handleList(res, url);
 		if (req.method === 'GET' && url.pathname === '/api/read') return await handleRead(res, url);
 		if (req.method === 'POST' && url.pathname === '/api/write') return await handleWrite(req, res);
+		if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/links') return await handleLinks(req, res, url);
 		if (req.method === 'GET' && url.pathname === '/api/git/status') return sendJson(res, 200, await gitService.status());
 		if (req.method === 'GET' && url.pathname === '/api/git/revisions') return sendJson(res, 200, await gitService.revisions(url.searchParams.get('path') || ''));
 		if (req.method === 'GET' && url.pathname === '/api/git/show') return sendJson(res, 200, await gitService.show(url.searchParams.get('path') || '', url.searchParams.get('rev') || ''));

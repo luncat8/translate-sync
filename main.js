@@ -197,13 +197,13 @@ async function openSide(side) {
 	}
 	try {
 		const data = await TS.api.read(path);
-		TS.links.detach();
+		await TS.links.detach();
 		state[side].path = data.path;
 		state[side].dirty = false;
 		input.value = data.path;
 		fileDir[side] = dirOf(data.path);
-		TS.links.attach();
 		TS.editor.setLines(side, core.splitText(data.text));
+		await TS.links.attach();
 		const saved = TS.store.positionFor(data.path);
 		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: true });
 		else TS.editor.setActive(state.activeLine, side, { scroll: true });
@@ -226,15 +226,15 @@ async function saveSide(side) {
 	}
 	try {
 		const data = await TS.api.write(path, core.joinText(state[side].lines));
-		TS.links.detach();
-		state[side].path = path;
-		TS.links.attach();
+		await TS.links.detach();
+		state[side].path = data.path || path;
+		await TS.links.attach();
 		state[side].dirty = false;
-		fileDir[side] = dirOf(path);
+		fileDir[side] = dirOf(state[side].path);
 		await refreshFileList(side);
 		TS.store.save();
 		void TS.history?.saved(side);
-		updateStatus(`Saved ${path} (${data.size} bytes).`);
+		updateStatus(`Saved ${state[side].path} (${data.size} bytes).`);
 	} catch (error) {
 		setStatus(`Cannot save ${path}: ${error.message}`);
 	}
@@ -279,7 +279,7 @@ function fillTestText(force) {
 		return false;
 	TS.editor.setLines('left', makeFixtureLines('left'));
 	TS.editor.setLines('right', makeFixtureLines('right'));
-	TS.links.detach();
+	void TS.links.detach();
 	state.left.path = '';
 	state.right.path = '';
 	state.left.dirty = false;
@@ -694,6 +694,9 @@ function syncSendMode() {
 
 function init() {
 	const saved = TS.store.load();
+	TS.store.onLinkError = (error) => setStatus(`Cannot migrate saved links to file: ${error.message}`);
+	TS.links.onError = (error) => setStatus(`Link file: ${error.message}`);
+	if (TS.store.linkMigrationError) TS.store.onLinkError(TS.store.linkMigrationError);
 	$('chkDiscrete').checked = state.settings.discrete;
 	$('chkWrap').checked = state.settings.wrap;
 	$('chkFixSource').checked = Boolean(state.settings.llmFixSource);

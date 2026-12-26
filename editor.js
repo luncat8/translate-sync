@@ -5,6 +5,7 @@ const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 const FIXED_W = 46 + 72 + 46;
 const TEXT_PAD_X = 16;
+const WHEEL_PX = 100;
 
 const ed = TS.editor = {
 	scrollEl: null,
@@ -764,6 +765,31 @@ function clampActiveToView() {
 }
 
 ed.clampActiveToView = clampActiveToView;
+
+ed.wheel = (event) => {
+	const el = ed.scrollEl;
+	if (!curState().settings.discrete || event.ctrlKey || event.metaKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+	if (event.cancelable !== false) event.preventDefault?.();
+	const dir = event.deltaY > 0 ? 1 : -1;
+	const top = el.scrollTop;
+	const line = findLineAt(top);
+	let target;
+	if (event.deltaMode === 2) {
+		target = findLineAt(top + dir * el.clientHeight);
+		if (target === line) target += dir;
+	} else {
+		const steps = event.deltaMode === 1 ? Math.max(1, Math.round(Math.abs(event.deltaY))) : Math.max(1, Math.floor(Math.abs(event.deltaY) / WHEEL_PX));
+		// Scrolling up from a partial row first aligns that row; its previous row is another notch away.
+		target = line + dir * (steps - (dir < 0 && top > rowTop(line) ? 1 : 0));
+	}
+	target = Math.max(0, Math.min(target, rowCount() - 1));
+	const next = rowTop(target);
+	if (next !== top) {
+		el.scrollTop = next;
+		ed.render();
+	}
+};
+
 let resizeTimer = 0;
 
 ed.init = (scrollEl) => {
@@ -788,16 +814,7 @@ ed.init = (scrollEl) => {
 		ed.queueRender();
 		clampActiveToView();
 	}, { passive: true });
-	scrollEl.addEventListener('wheel', (event) => {
-		if (!curState().settings.discrete) return;
-		if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-		event.preventDefault();
-		const dir = event.deltaY > 0 ? 1 : -1;
-		const steps = event.deltaMode === 1 ? Math.max(1, Math.round(Math.abs(event.deltaY))) : 1;
-		const target = Math.max(0, Math.min(findLineAt(scrollEl.scrollTop) + dir * steps, rowCount() - 1));
-		scrollEl.scrollTop = rowTop(target);
-		ed.render();
-	}, { passive: false });
+	scrollEl.addEventListener('wheel', ed.wheel, { capture: true, passive: false });
 	window.addEventListener('resize', () => {
 		clearTimeout(resizeTimer);
 		resizeTimer = setTimeout(() => { ed.invalidateAll(); ed.render(); }, 120);

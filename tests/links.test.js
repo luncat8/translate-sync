@@ -19,6 +19,7 @@ function reset(left, right, leftPath = '', rightPath = '') {
 	globalThis.TS.state.left.path = leftPath;
 	globalThis.TS.state.right.path = rightPath;
 	links.clear();
+	links.onError = null;
 }
 
 function stubStore() {
@@ -177,18 +178,54 @@ test('mutations persist under the current file pair only', () => {
 	delete globalThis.TS.store;
 });
 
-test('detach saves and clears; attach restores only the matching context', () => {
+test('detach saves and clears; attach restores only the matching context', async () => {
 	const saved = stubStore();
 	reset(['Cancel'], ['Annuler'], 'a.txt', 'b.txt');
 	links.accept(0);
-	links.detach();
+	await links.detach();
 	assert.equal(stateAt(0).state, 'inert');
 	assert.deepEqual(saved['a.txt\0b.txt'].Cancel, ['Annuler']);
 	globalThis.TS.state.right.path = 'c.txt';
-	links.attach();
+	await links.attach();
 	assert.equal(stateAt(0).state, 'inert');
 	globalThis.TS.state.right.path = 'b.txt';
-	links.attach();
+	const attached = links.attach();
+	assert.equal(stateAt(0).state, 'linked');
+	await attached;
+	assert.equal(links.dirty, false);
+	delete globalThis.TS.store;
+});
+
+test('a late read cannot restore links into a different context', async () => {
+	reset(['Cancel'], ['Annuler'], 'a.txt', 'b.txt');
+	const pending = new Map();
+	globalThis.TS.store = { linksFor: (key) => new Promise((resolve) => pending.set(key, resolve)) };
+	const old = links.attach();
+	assert.equal(links.loading, true);
+	await links.detach();
+	globalThis.TS.state.right.path = 'c.txt';
+	const next = links.attach();
+	pending.get('a.txt\0c.txt')({ Other: ['Autre'] });
+	await next;
+	pending.get('a.txt\0b.txt')({ Cancel: ['Annuler'] });
+	await old;
+	assert.equal(links.pairAt('Cancel', 'Annuler'), undefined);
+	assert.ok(links.pairAt('Other', 'Autre'));
+	assert.equal(links.loading, false);
+	delete globalThis.TS.store;
+});
+
+test('line breaks are rejected and disk errors stay visible without losing the dirty pair', async () => {
+	reset(['Cancel'], ['Annuler'], 'a.txt', 'b.txt');
+	assert.equal(links.acceptPair('two\nlines', 'right'), false);
+	assert.equal(links.acceptPair('left', 'two\rlines'), false);
+	const errors = [];
+	links.onError = (error) => errors.push(error.message);
+	globalThis.TS.store = { saveLinks: () => Promise.reject(new Error('disk full')) };
+	links.toggle(0);
+	await new Promise(setImmediate);
+	assert.deepEqual(errors, ['disk full']);
+	assert.equal(links.dirty, true);
 	assert.equal(stateAt(0).state, 'linked');
 	delete globalThis.TS.store;
 });

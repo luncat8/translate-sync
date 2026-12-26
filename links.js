@@ -12,6 +12,10 @@ function clip(text, max) {
 	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+function linkText(value) {
+	return typeof value === 'string' && value.length > 0 && !/[\r\n]/.test(value);
+}
+
 function indexPair(index, key, subkey, pair) {
 	let inner = index.get(key);
 	if (!inner) {
@@ -57,8 +61,17 @@ TS.links = {
 	scratch: { state: 'inert', ratio: 0, writeSide: null, expected: '', candidates: 0 },
 	dlg: null,
 	pickerIndex: -1,
+	dirty: false,
+	revision: 0,
+	generation: 0,
+	loading: false,
+	onError: null,
 
 	clear() {
+		this.generation++;
+		this.revision++;
+		this.dirty = false;
+		this.loading = false;
 		this.byLeft.clear();
 		this.byRight.clear();
 		this.closePicker();
@@ -80,46 +93,74 @@ TS.links = {
 		if (!grouped || typeof grouped !== 'object' || Array.isArray(grouped)) return;
 		for (const [left, rights] of Object.entries(grouped)) {
 			if (!Array.isArray(rights)) continue;
-			for (const right of rights) {
-				if (typeof right === 'string') this.acceptPair(left, right);
-			}
+			for (const right of rights) this.acceptPair(left, right, false);
 		}
 	},
 
 	persist() {
 		const key = this.contextKey();
-		if (key) TS.store?.saveLinks(key, this.snapshot());
+		if (!key || !this.dirty || !TS.store?.saveLinks) return Promise.resolve();
+		const revision = this.revision;
+		let pending;
+		try { pending = TS.store.saveLinks(key, this.snapshot()); }
+		catch (error) { this.onError?.(error); return Promise.resolve(); }
+		return Promise.resolve(pending).then(() => {
+			if (this.contextKey() === key && this.revision === revision) this.dirty = false;
+		}).catch((error) => {
+			this.onError?.(error);
+		});
 	},
 
 	detach() {
-		this.persist();
-		this.byLeft.clear();
-		this.byRight.clear();
-		this.closePicker();
+		const pending = this.persist();
+		this.clear();
+		return pending;
 	},
 
 	attach() {
+		this.clear();
 		const key = this.contextKey();
-		if (key) this.restore(TS.store?.linksFor(key));
+		if (!key || !TS.store?.linksFor) return Promise.resolve();
+		const generation = this.generation;
+		const finish = (grouped) => {
+			if (generation !== this.generation || key !== this.contextKey()) return;
+			this.restore(grouped);
+			this.loading = false;
+			TS.editor?.render?.();
+		};
+		const fail = (error) => {
+			if (generation !== this.generation) return;
+			this.loading = false;
+			this.onError?.(error);
+		};
+		let pending;
+		try { pending = TS.store.linksFor(key); }
+		catch (error) { fail(error); return Promise.resolve(); }
+		if (!pending || typeof pending.then !== 'function') { finish(pending); return Promise.resolve(); }
+		this.loading = true;
+		return Promise.resolve(pending).then(finish, fail);
 	},
 
 	pairAt(left, right) {
 		return this.byLeft.get(left)?.get(right);
 	},
 
-	acceptPair(left, right) {
-		if (!left || !right) return false;
+	acceptPair(left, right, mark = true) {
+		if (!linkText(left) || !linkText(right)) return false;
 		if (this.pairAt(left, right)) return true;
 		const pair = { left, right };
 		indexPair(this.byLeft, left, right, pair);
 		indexPair(this.byRight, right, left, pair);
+		if (mark) { this.dirty = true; this.revision++; }
 		return true;
 	},
 
 	removePair(pair) {
-		if (!pair) return;
+		if (!pair || this.pairAt(pair.left, pair.right) !== pair) return;
 		unindexPair(this.byLeft, pair.left, pair.right);
 		unindexPair(this.byRight, pair.right, pair.left);
+		this.dirty = true;
+		this.revision++;
 	},
 
 	accept(index) {
@@ -169,7 +210,7 @@ TS.links = {
 
 	acceptMine(index) {
 		const s = TS.state;
-		if (!s.left.lines[index] || !s.right.lines[index]) return;
+		if (!linkText(s.left.lines[index]) || !linkText(s.right.lines[index])) return;
 		for (const cand of this.candidates(index)) this.removePair(cand.pair);
 		this.accept(index);
 		this.persist();
@@ -181,6 +222,7 @@ TS.links = {
 	},
 
 	toggle(index, shift = false) {
+		if (this.loading) return;
 		const s = TS.state;
 		const left = s.left.lines[index] ?? '';
 		const right = s.right.lines[index] ?? '';
