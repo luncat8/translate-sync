@@ -63,6 +63,17 @@ test('formatStep labels every block so the model can tell context from payload',
 	assert.ok(step.indexOf('[left context]') < step.indexOf('[left source]'));
 });
 
+test('data rows keep the tab prefix of the answer contract and blanks read as rows', () => {
+	const view = agent.buildWindow(['a1', 'a2', 'a3'], ['r1', '', 'r3'], 1, 1, links([]));
+	const step = agent.formatStep(view);
+	assert.ok(step.includes('\n\ta2\n'), JSON.stringify(step));
+	assert.ok(step.includes('\n\t\n'), 'an empty right row lost its tab marker');
+	assert.ok(step.includes('[left context]\na1'));
+	const edges = agent.formatStep(agent.buildWindow(['a1'], ['r1'], 0, 0, links([])));
+	assert.match(edges, /\[left context\]\n\(none\)/);
+	assert.match(edges, /\[right next\]\n\(none\)/);
+});
+
 test('parseAnswer drops prose, fences and blank lines before the contract', () => {
 	const raw = [
 		'Sure, here is the update:', '',

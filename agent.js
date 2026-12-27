@@ -47,13 +47,19 @@
 		};
 	}
 
+	function labelled(text) {
+		return text === null ? '(none)' : text === '' ? '(empty)' : text;
+	}
+
+	// Data rows carry the same leading tab the answer must use, so a blank row reads as a
+	// row of text instead of spacing around a label.
 	function formatStep(view) {
 		const out = [
-			'[left context]', view.leftContext ?? '(none)',
-			'[left source]', ...view.leftSource,
-			'[right context]', view.rightContext ?? '(none)',
-			'[right current]', ...view.rightBlock,
-			'[right next]', view.rightTail ?? '(none)',
+			'[left context]', labelled(view.leftContext),
+			'[left source]', ...view.leftSource.map((text) => `\t${text}`),
+			'[right context]', labelled(view.rightContext),
+			'[right current]', ...view.rightBlock.map((text) => `\t${text}`),
+			'[right next]', labelled(view.rightTail),
 		];
 		if (view.acceptedAbove.length) {
 			out.push('[accepted above]');

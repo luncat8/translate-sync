@@ -32,8 +32,9 @@ function section(lines, label) {
 // Answers the contract the way a compliant model would: one source row, the row it supersedes echoed.
 function mockAnswer(messages) {
 	const step = String(messages[messages.length - 1].content).split('\n');
-	const source = section(step, '[left source]')[0] || '';
-	const current = section(step, '[right current]')[0];
+	const source = (section(step, '[left source]')[0] || '').replace(/^\t/, '');
+	const current = section(step, '[right current]').map((line) => line.replace(/^\t/, ''))[0];
+	if (current === undefined) throw new Error('the window carried no current row');
 	const produced = [`T:${source}`];
 	if (source.endsWith('2')) produced.push('T:split');
 	const lines = ['consumed: 1', `replaced: ${current ? 1 : 0}`, `produced: ${produced.length}`];
