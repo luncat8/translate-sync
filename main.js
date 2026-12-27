@@ -107,8 +107,10 @@ function applyPasteText(text) {
 		setStatus('Clipboard is not in "## left data: / ## right data:" format — nothing changed.');
 		return false;
 	}
-	TS.editor.setLines('left', core.applyPaste(state.left.lines, state.lastCopy, parsed.left));
-	TS.editor.setLines('right', core.applyPaste(state.right.lines, state.lastCopy, parsed.right));
+	const sl = core.pasteSplice(state.left.lines, state.lastCopy, parsed.left);
+	const sr = core.pasteSplice(state.right.lines, state.lastCopy, parsed.right);
+	TS.editor.spliceLines('left', sl.index, sl.deleteCount, sl.parts);
+	TS.editor.spliceLines('right', sr.index, sr.deleteCount, sr.parts);
 	state.left.dirty = true;
 	state.right.dirty = true;
 	TS.editor.setActive(state.lastCopy.line, state.activeSide, { caret: state.caret[state.activeSide], scroll: true });
@@ -202,7 +204,7 @@ async function openSide(side) {
 		state[side].dirty = false;
 		input.value = data.path;
 		fileDir[side] = dirOf(data.path);
-		TS.editor.setLines(side, core.splitText(data.text));
+		TS.editor.setLines(side, core.splitText(data.text), { record: false });
 		await TS.links.attach();
 		const saved = TS.store.positionFor(data.path);
 		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: true });
@@ -277,8 +279,8 @@ function makeFixtureLines(word) {
 function fillTestText(force) {
 	if (!force && (state.left.dirty || state.right.dirty) && !confirm('Replace both buffers with GUI test text? Unsaved edits will be lost.'))
 		return false;
-	TS.editor.setLines('left', makeFixtureLines('left'));
-	TS.editor.setLines('right', makeFixtureLines('right'));
+	TS.editor.setLines('left', makeFixtureLines('left'), { record: false });
+	TS.editor.setLines('right', makeFixtureLines('right'), { record: false });
 	void TS.links.detach();
 	state.left.path = '';
 	state.right.path = '';

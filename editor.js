@@ -419,8 +419,9 @@ ed.queueRender = () => {
 	requestAnimationFrame(() => { ed.queued = false; ed.render(); });
 };
 
-ed.setLines = (side, lines) => {
+ed.setLines = (side, lines, opts = {}) => {
 	if (ed.selection?.side === side) ed.clearSelection?.({ render: false });
+	if (opts.record !== false) TS.edits.record(side, 0, curState()[side].lines, lines, opts.kind || 'edit');
 	curState()[side].lines = lines;
 	ed.heights[side] = new Array(lines.length);
 	ed.prefixDirty = true;
@@ -428,8 +429,8 @@ ed.setLines = (side, lines) => {
 	ed.onLinesChange?.(side);
 };
 
-ed.spliceLines = (side, index, deleteCount, parts) => {
-	curState()[side].lines.splice(index, deleteCount, ...parts);
+ed.spliceLines = (side, index, deleteCount, parts, kind = 'edit') => {
+	TS.edits.splice(curState()[side].lines, side, index, deleteCount, parts, kind);
 	ed.heights[side].splice(index, deleteCount, ...new Array(parts.length));
 	ed.prefixDirty = true;
 	ed.onLinesChange?.(side);
@@ -437,11 +438,8 @@ ed.spliceLines = (side, index, deleteCount, parts) => {
 
 ed.setLineText = (side, index, text) => {
 	if (ed.selection?.side === side) ed.clearSelection?.({ render: false });
-	if (index >= curState()[side].lines.length) {
-		ed.setLines(side, TS.core.replaceLine(curState()[side].lines, index, text));
-		return;
-	}
-	ed.spliceLines(side, index, 1, [text]);
+	const splice = TS.core.lineSplice(curState()[side].lines, index, text);
+	if (splice.deleteCount !== 0 || splice.parts.length) ed.spliceLines(side, splice.index, splice.deleteCount, splice.parts);
 	ed.render();
 };
 
@@ -637,14 +635,10 @@ ed.copyLineAcross = (fromSide, insert, line) => {
 	const toSide = otherSide(fromSide);
 	const index = line === undefined ? s.activeLine : Math.max(0, line);
 	const source = s[fromSide].lines[index] ?? '';
-	if (insert) {
-		const dest = s[toSide].lines.slice();
-		while (dest.length < index) dest.push('');
-		dest.splice(index, 0, source);
-		ed.setLines(toSide, dest);
-	} else {
-		ed.setLines(toSide, TS.core.replaceLine(s[toSide].lines, index, source));
-	}
+	const splice = insert
+		? TS.core.insertSplice(s[toSide].lines, index, source)
+		: TS.core.lineSplice(s[toSide].lines, index, source);
+	ed.spliceLines(toSide, splice.index, splice.deleteCount, splice.parts, 'copy');
 	ed.setActive(index, s.activeSide, {});
 	ed.onStateChange?.(toSide);
 };
@@ -677,7 +671,7 @@ function syncFromTextarea(ta) {
 		ed.setLines(side, padded);
 	}
 	if (!value.includes('\n')) {
-		ed.spliceLines(side, index, 1, [value]);
+		ed.spliceLines(side, index, 1, [value], 'typing');
 		s.caret[side] = ta.selectionStart ?? value.length;
 		ed.render();
 		ed.onStateChange?.(side);
@@ -694,7 +688,7 @@ function syncFromTextarea(ta) {
 		offset = caret;
 	}
 	if (seg >= parts.length) { seg = parts.length - 1; offset = parts[seg].length; }
-	ed.spliceLines(side, index, 1, parts);
+	ed.spliceLines(side, index, 1, parts, 'edit');
 	s.activeLine = index + seg;
 	s.activeSide = side;
 	s.caret[side] = offset;

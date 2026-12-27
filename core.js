@@ -93,36 +93,61 @@ TS.core = {
 		};
 	},
 	replaceLine(lines, index, text) {
+		const splice = TS.core.lineSplice(lines, index, text);
 		const out = lines.slice();
-		const parts = String(text).split(/\r\n|\r|\n/);
-		if (index < 0) return out;
-		if (index >= out.length) {
-			while (out.length < index) out.push('');
-			out.push(...parts);
-		} else out.splice(index, 1, ...parts);
+		out.splice(splice.index, splice.deleteCount, ...splice.parts);
 		return out;
 	},
-	replaceSentence(lines, index, ordinal, text) {
-		const out = lines.slice();
-		if (index < 0) return out;
-		const replacement = String(text);
-		if (index >= out.length) {
-			if (replacement === '') return out;
-			while (out.length < index) out.push('');
-			out.push(...replacement.split(/\r\n|\r|\n/));
-			return out;
+	lineSplice(lines, index, text) {
+		const parts = String(text).split(/\r\n|\r|\n/);
+		if (index < 0) return { index: 0, deleteCount: 0, parts: [] };
+		if (index >= lines.length) {
+			const inserted = new Array(index - lines.length).fill('');
+			inserted.push(...parts);
+			return { index: lines.length, deleteCount: 0, parts: inserted };
 		}
-		const line = out[index];
+		return { index, deleteCount: 1, parts };
+	},
+	insertSplice(lines, index, text) {
+		if (index < 0) return { index: 0, deleteCount: 0, parts: [String(text)] };
+		if (index >= lines.length) {
+			const inserted = new Array(index - lines.length).fill('');
+			inserted.push(String(text));
+			return { index: lines.length, deleteCount: 0, parts: inserted };
+		}
+		return { index, deleteCount: 0, parts: [String(text)] };
+	},
+	replaceSentence(lines, index, ordinal, text) {
+		const splice = TS.core.sentenceSplice(lines, index, ordinal, text);
+		const out = lines.slice();
+		out.splice(splice.index, splice.deleteCount, ...splice.parts);
+		return out;
+	},
+	sentenceSplice(lines, index, ordinal, text) {
+		const replacement = String(text);
+		if (index < 0) return { index: 0, deleteCount: 0, parts: [] };
+		if (index >= lines.length) {
+			if (replacement === '') return { index: 0, deleteCount: 0, parts: [] };
+			const parts = new Array(index - lines.length).fill('');
+			parts.push(...replacement.split(/\r\n|\r|\n/));
+			return { index: lines.length, deleteCount: 0, parts };
+		}
+		const line = lines[index];
 		const spans = TS.core.sentenceSpans(line);
 		const span = ordinal < spans.length ? spans[ordinal] : { start: line.length, end: line.length };
 		const joined = line.slice(0, span.start) + replacement + line.slice(span.end);
-		out.splice(index, 1, ...joined.split(/\r\n|\r|\n/));
-		return out;
+		return { index, deleteCount: 1, parts: joined.split(/\r\n|\r|\n/) };
 	},
 	applyPaste(lines, lastCopy, sideText) {
-		if (!lastCopy) return lines.slice();
-		if (lastCopy.kind === 'sentence') return TS.core.replaceSentence(lines, lastCopy.line, lastCopy.seg ?? 0, sideText);
-		return TS.core.replaceLine(lines, lastCopy.line, sideText);
+		const splice = TS.core.pasteSplice(lines, lastCopy, sideText);
+		const out = lines.slice();
+		out.splice(splice.index, splice.deleteCount, ...splice.parts);
+		return out;
+	},
+	pasteSplice(lines, lastCopy, sideText) {
+		if (!lastCopy) return { index: 0, deleteCount: 0, parts: [] };
+		if (lastCopy.kind === 'sentence') return TS.core.sentenceSplice(lines, lastCopy.line, lastCopy.seg ?? 0, sideText);
+		return TS.core.lineSplice(lines, lastCopy.line, sideText);
 	},
 	comparePoints(a, b) {
 		return a.line - b.line || a.offset - b.offset;
