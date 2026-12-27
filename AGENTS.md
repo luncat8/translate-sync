@@ -40,25 +40,27 @@ getObj().data().action()
 - relevance is decided from head -12. never read a full file just to learn what it is.
 
 - keep this map updated when ownership changes:
-main.js — owns boot/wiring, file bars, clipboard actions, status line, key bindings. edit for toolbar buttons, open/save flow, keyboard shortcuts.
+main.js — owns boot/wiring, file bars, clipboard actions, status line, key bindings. edit for toolbar buttons, open/save flow with pasted paths, next-gap jump, keyboard shortcuts.
 llm-ui.js — owns the LLM panel and the walk panel controls. edit for server picker, prompt field, log rendering, walk buttons and policy selects.
 gui-test.js — owns the GUI test fixture and the in-app browser checks. edit for test text and new checks.
-core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation.
-store.js — owns shared state, localStorage settings, file-API client and link migration. edit for settings schema, saved positions, link requests.
-editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, center-copy buttons, row undo buttons, history markers.
+core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation, pasted-path cleanup, untranslated-row search.
+store.js — owns shared state, localStorage settings, file-API client and link migration. edit for settings schema, saved positions, link and project requests.
+editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, scroll-to-top restore, center-copy buttons, row undo buttons, history markers.
 links.js — owns accepted-translation string pairs, derived inert/linked/failed state, severity, remote-pair picker. edit for link button states, severity colours, picker candidates, link lifetime.
 link-file.js — owns Node-only link companion naming, legacy sidecar path, pruning/migration and plain-text pair format. edit for path identity, validation and serialization.
-walk-cli.js — owns the headless dump/apply/prune line walk for scripted agents (Node only). edit for CLI flags, the answers-file contract and in-place writes.
+project-file.js — owns Node-only project companion naming, snapshot validation, cursor merge and its JSON format. edit for what a project save carries.
+project.js — owns the browser project file: its two buttons, the snapshot it writes, what a load restores. edit for snapshot fields, restore order, Ctrl+S.
+walk-cli.js — owns the headless dump/apply/prune line walk for scripted agents (Node only). edit for CLI flags, the answers-file contract, resume hint, in-place writes and the project refresh.
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
 llm.js — owns LLM client, prompt/response formatting and request log. edit for server list, probe/chat calls and prompt templates.
-agent.js — owns the line walk: window building, answer contract, applied ops, cursor and run state. edit for walk policy, parsing, start/stop.
+agent.js — owns the line walk: window building, answer contract, applied ops, accepted-pair linking, cursor and run state. edit for walk policy, parsing, start/stop.
 edits.js — owns the line-edit op log behind per-line undo/redo. edit for op recording, coalescing, position validation, revert/redo.
-server.js — owns Node stdlib static serving, file API and local LLM proxy. edit for endpoints, path confinement, atomic writes.
+server.js — owns Node stdlib static serving, file API and local LLM proxy. edit for endpoints, pasted-path resolution to the root, project read/write, atomic writes.
 git.js — owns Node-only Git subprocesses, bounded repository discovery and revision records. edit for Git commands, path conversion and commit/init behavior.
-history.js — owns browser Git history controls, per-session cache and diff recomputation. edit for revision selectors, change navigation, diff inspector and save/commit wiring.
+history.js — owns browser Git history controls, per-session cache and diff recomputation. edit for revision selectors, change navigation, diff inspector, save, and the one-button dated commit.
 style.css — owns all presentation. edit for layout and row/gutter/center styling.
 run.py — owns cross-platform double-click launcher. edit for Node discovery, startup, browser opening and process cleanup.
-tests/ — node --test pure-logic, walk, edits and LLM proxy tests; dom-walk.test.js additionally loads the real page in jsdom and skips itself unless `npm i --no-save jsdom` was run.
+tests/ — node --test pure-logic, walk, edits, path, project and LLM proxy tests; dom-*.test.js load the real page in jsdom through dom-harness.js and skip themselves unless `npm i --no-save jsdom` was run (stubbed links come from links-stub.js).
 experiments/ — node measurement scripts.
 - new code goes to its owner, never appended "because the file is already there". no owner exists -> new file + header + map entry.
 - Keep files under ~600 lines where practical. Go beyond that only with a reason
