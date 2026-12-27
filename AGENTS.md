@@ -47,7 +47,8 @@ core.js — owns pure text logic (browser + Node). edit for sentence spans, clip
 store.js — owns shared state, localStorage settings, file-API client and link migration. edit for settings schema, saved positions, link requests.
 editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, center-copy buttons, row undo buttons, history markers.
 links.js — owns accepted-translation string pairs, derived inert/linked/failed state, severity, remote-pair picker. edit for link button states, severity colours, picker candidates, link lifetime.
-link-file.js — owns Node-only link sidecar naming and plain-text pair format. edit for path identity, validation and serialization.
+link-file.js — owns Node-only link companion naming, legacy sidecar path, pruning/migration and plain-text pair format. edit for path identity, validation and serialization.
+walk-cli.js — owns the headless dump/apply/prune line walk for scripted agents (Node only). edit for CLI flags, the answers-file contract and in-place writes.
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
 llm.js — owns LLM client, prompt/response formatting and request log. edit for server list, probe/chat calls and prompt templates.
 agent.js — owns the line walk: window building, answer contract, applied ops, cursor and run state. edit for walk policy, parsing, start/stop.

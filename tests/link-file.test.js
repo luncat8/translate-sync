@@ -48,23 +48,26 @@ test('malformed or incomplete blocks are skipped without shifting later pairs', 
 	assert.equal(linkFile.format({}), '');
 });
 
-test('sidecar names are stable, ordered, distinct and bounded', () => {
-	const name = linkFile.fileName('a.txt', 'b.txt');
+test('companion and legacy names are stable, ordered, distinct and bounded', () => {
+	assert.equal(linkFile.companionPath('draft/example1/target-en.txt'), 'draft/example1/target-en.txt.links');
+	assert.equal(linkFile.companionPath('b.txt'), 'b.txt.links');
+	const name = linkFile.legacyName('a.txt', 'b.txt');
 	assert.match(name, /^a\.txt--b\.txt--[a-f0-9]{64}\.txt$/);
-	assert.equal(linkFile.fileName('a.txt', 'b.txt'), name);
-	assert.notEqual(linkFile.fileName('b.txt', 'a.txt'), name);
-	assert.notEqual(linkFile.fileName('one/a.txt', 'b.txt'), linkFile.fileName('two/a.txt', 'b.txt'));
-	assert.ok(linkFile.fileName(`${'x'.repeat(300)}.txt`, 'b.txt').length < 255);
-	assert.ok(linkFile.fileName('翻訳.txt', 'traduction.txt').startsWith('翻訳.txt--traduction.txt--'));
-	assert.ok(Buffer.byteLength(linkFile.fileName(`${'翻'.repeat(100)}.txt`, 'b.txt')) < 255);
+	assert.equal(linkFile.legacyName('a.txt', 'b.txt'), name);
+	assert.notEqual(linkFile.legacyName('b.txt', 'a.txt'), name);
+	assert.notEqual(linkFile.legacyName('one/a.txt', 'b.txt'), linkFile.legacyName('two/a.txt', 'b.txt'));
+	assert.ok(linkFile.legacyName(`${'x'.repeat(300)}.txt`, 'b.txt').length < 255);
+	assert.ok(linkFile.legacyName('翻訳.txt', 'traduction.txt').startsWith('翻訳.txt--traduction.txt--'));
+	assert.ok(Buffer.byteLength(linkFile.legacyName(`${'翻'.repeat(100)}.txt`, 'b.txt')) < 255);
 });
 
-test('HTTP sidecars store plain text without modifying either source file', async () => {
+test('HTTP companions store plain text beside the right file without modifying either source', async () => {
 	fs.writeFileSync(path.join(root, 'a.txt'), 'Cancel\n');
 	fs.writeFileSync(path.join(root, 'b.txt'), 'Annuler\n');
 	const missing = await api('GET', 'a.txt', 'b.txt');
 	assert.equal(missing.status, 200);
 	assert.deepEqual(missing.data.pairs, {});
+	assert.equal(missing.data.path, 'b.txt.links');
 	assert.equal(fs.existsSync(path.join(root, missing.data.path)), false);
 	const saved = await api('POST', './a.txt', 'b.txt', { Cancel: ['Annuler', 'Abandonner'] });
 	assert.equal(saved.status, 200);
@@ -73,6 +76,7 @@ test('HTTP sidecars store plain text without modifying either source file', asyn
 	assert.deepEqual((await api('GET', 'a.txt', 'b.txt')).data.pairs, { Cancel: ['Annuler', 'Abandonner'] });
 	assert.equal(fs.readFileSync(path.join(root, 'a.txt'), 'utf8'), 'Cancel\n');
 	assert.equal(fs.readFileSync(path.join(root, 'b.txt'), 'utf8'), 'Annuler\n');
+	assert.equal(fs.existsSync(path.join(root, '.translate-sync-links')), false);
 	const other = await api('GET', 'a.txt', 'c.txt');
 	assert.notEqual(other.data.path, saved.data.path);
 	assert.deepEqual(other.data.pairs, {});
@@ -87,7 +91,52 @@ test('merges are serialized and full replacement can empty an existing file', as
 	assert.deepEqual(merged.data.pairs, { First: ['One'], Second: ['Two'] });
 	await api('POST', 'merge-a', 'merge-b', {});
 	assert.deepEqual((await api('GET', 'merge-a', 'merge-b')).data.pairs, {});
-	assert.equal(fs.readFileSync(path.join(root, merged.data.path), 'utf8'), '');
+	assert.equal(fs.existsSync(path.join(root, merged.data.path)), false);
+});
+
+function writeLegacy(left, right, grouped) {
+	const dir = path.join(root, linkFile.LINK_DIR);
+	fs.mkdirSync(dir, { recursive: true });
+	const abs = path.join(dir, linkFile.legacyName(left, right));
+	fs.writeFileSync(abs, linkFile.format(grouped));
+	return abs;
+}
+
+test('saving prunes pairs whose strings left both files, keeping one-sided diverged hints', async () => {
+	fs.writeFileSync(path.join(root, 'prune-a.txt'), 'Cancel\nKeepLeft\n');
+	fs.writeFileSync(path.join(root, 'prune-b.txt'), 'Annuler\nKeepRight\n');
+	const saved = await api('POST', 'prune-a.txt', 'prune-b.txt', {
+		Cancel: ['Annuler'],
+		KeepLeft: ['NoRight'],
+		NoLeft: ['KeepRight'],
+		Dead: ['Gone'],
+	});
+	const expected = { Cancel: ['Annuler'], KeepLeft: ['NoRight'], NoLeft: ['KeepRight'] };
+	assert.deepEqual(saved.data.pairs, expected);
+	assert.equal(fs.readFileSync(path.join(root, saved.data.path), 'utf8'), linkFile.format(expected));
+	await api('POST', 'prune-a.txt', 'prune-b.txt', {});
+	assert.equal(fs.existsSync(path.join(root, saved.data.path)), false);
+});
+
+test('a legacy system-folder file migrates into the companion and is deleted', async () => {
+	fs.writeFileSync(path.join(root, 'mig-a.txt'), 'One\nTwo\n');
+	fs.writeFileSync(path.join(root, 'mig-b.txt'), 'Un\nDeux\n');
+	const legacy = writeLegacy('mig-a.txt', 'mig-b.txt', { One: ['Un'], Dead: ['Gone'] });
+	const got = await api('GET', 'mig-a.txt', 'mig-b.txt');
+	assert.deepEqual(got.data.pairs, { One: ['Un'] });
+	assert.equal(got.data.path, 'mig-b.txt.links');
+	assert.equal(fs.readFileSync(path.join(root, got.data.path), 'utf8'), 'One\nUn\n\n');
+	assert.equal(fs.existsSync(legacy), false);
+	assert.equal(fs.existsSync(path.join(root, linkFile.LINK_DIR)), false);
+});
+
+test('legacy pairs merge with an existing companion instead of being discarded', async () => {
+	fs.writeFileSync(path.join(root, 'mig2-b.txt.links'), 'One\nUn\n\n');
+	const legacy = writeLegacy('mig-a.txt', 'mig2-b.txt', { Two: ['Deux'] });
+	const got = await api('GET', 'mig-a.txt', 'mig2-b.txt');
+	assert.deepEqual(got.data.pairs, { One: ['Un'], Two: ['Deux'] });
+	assert.equal(fs.readFileSync(path.join(root, 'mig2-b.txt.links'), 'utf8'), 'One\nUn\n\nTwo\nDeux\n\n');
+	assert.equal(fs.existsSync(legacy), false);
 });
 
 test('invalid contexts and bodies are rejected without writing outside the root', async () => {

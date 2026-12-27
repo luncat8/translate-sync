@@ -11,7 +11,7 @@ const MAX_BODY = 21 * 1024 * 1024;
 const MAX_FILE = 20 * 1024 * 1024;
 const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'links.js', 'edits.js', 'editor.js', 'history.js', 'selection.js', 'llm.js', 'agent.js', 'gui-test.js', 'llm-ui.js', 'main.js']);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
-const SKIP_DIRS = new Set(['.git', 'node_modules']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', linkFile.LINK_DIR]);
 const gitService = new GitService(ROOT, writeAtomic);
 const linkTasks = new Map();
 const LLM_SERVERS = [
@@ -135,8 +135,9 @@ function linkContext(left, right) {
 		throw error;
 	}
 	const paths = [relOf(a), relOf(b)];
-	const abs = path.join(ROOT, linkFile.LINK_DIR, linkFile.fileName(...paths));
-	return { abs, left: paths[0], right: paths[1] };
+	const abs = path.join(ROOT, linkFile.companionPath(paths[1]));
+	const legacyAbs = path.join(ROOT, linkFile.LINK_DIR, linkFile.legacyName(...paths));
+	return { abs, legacyAbs, leftAbs: a, rightAbs: b, left: paths[0], right: paths[1] };
 }
 
 function queueLink(abs, action) {
@@ -163,9 +164,45 @@ async function readLinkFile(abs) {
 		}
 		return await fs.promises.readFile(abs, 'utf8');
 	} catch (error) {
-		if (error.code === 'ENOENT') return '';
+		if (error.code === 'ENOENT') return null;
 		throw error;
 	}
+}
+
+async function linesOf(abs) {
+	try {
+		return (await fs.promises.readFile(abs, 'utf8')).split(/\r\n|\r|\n/);
+	} catch {
+		return null;
+	}
+}
+
+async function pruneFor(context, grouped) {
+	const [leftLines, rightLines] = await Promise.all([linesOf(context.leftAbs), linesOf(context.rightAbs)]);
+	return linkFile.prune(grouped, leftLines, rightLines);
+}
+
+// The companion is the only file written; an empty result deletes it (and
+// any legacy twin) so a save never leaves trash behind. The legacy folder
+// goes away when its last file migrates out.
+async function saveLinkFile(context, grouped) {
+	if (linkFile.format(grouped)) await writeAtomic(context.abs, linkFile.format(grouped));
+	else await fs.promises.unlink(context.abs).catch(() => {});
+	await fs.promises.unlink(context.legacyAbs).catch(() => {});
+	await fs.promises.rmdir(path.join(ROOT, linkFile.LINK_DIR)).catch(() => {});
+}
+
+// First access for a pair that still has a pre-0.7 system-folder file moves
+// its pairs into the companion (pruned) and deletes the legacy file.
+async function loadLinkFile(context) {
+	const companionText = await readLinkFile(context.abs);
+	const legacyText = await readLinkFile(context.legacyAbs);
+	const companion = linkFile.parse(companionText || '');
+	if (legacyText === null) return companion;
+	const [leftLines, rightLines] = await Promise.all([linesOf(context.leftAbs), linesOf(context.rightAbs)]);
+	const migrated = linkFile.migrateLinks(companion, linkFile.parse(legacyText), leftLines, rightLines);
+	await saveLinkFile(context, migrated);
+	return migrated;
 }
 
 async function handleLinks(req, res, url) {
@@ -177,12 +214,14 @@ async function handleLinks(req, res, url) {
 	}
 	const context = linkContext(body ? body.left : url.searchParams.get('left'), body ? body.right : url.searchParams.get('right'));
 	await gitService.assertRealInside(context.abs);
+	await gitService.assertRealInside(context.legacyAbs);
 	const pairs = await queueLink(context.abs, async () => {
-		if (req.method === 'GET') return linkFile.parse(await readLinkFile(context.abs));
+		if (req.method === 'GET') return loadLinkFile(context);
 		const grouped = linkFile.normalize(body.pairs);
-		const next = body.merge ? linkFile.merge(linkFile.parse(await readLinkFile(context.abs)), grouped) : grouped;
-		await writeAtomic(context.abs, linkFile.format(next));
-		return next;
+		const next = body.merge ? linkFile.merge(await loadLinkFile(context), grouped) : grouped;
+		const pruned = await pruneFor(context, next);
+		await saveLinkFile(context, pruned);
+		return pruned;
 	});
 	return sendJson(res, 200, { path: relOf(context.abs), pairs });
 }
@@ -382,4 +421,4 @@ if (require.main === module) {
 	});
 }
 
-module.exports = { server, ROOT };
+module.exports = { server, ROOT, writeAtomic };
