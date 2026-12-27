@@ -210,7 +210,8 @@
 			`failed ${c.failed}`,
 			rate ? `${rate}/min` : '',
 			rate && remaining ? `~${Math.max(1, Math.ceil(remaining / rate))} min left` : '',
-			trailing ? `${trailing} untranslated trailing rows` : '',
+			// Only an ended run has left rows that will never be asked about.
+			reason && trailing ? `${trailing} untranslated trailing rows` : '',
 			reason,
 		].filter(Boolean).join(' · ');
 	}

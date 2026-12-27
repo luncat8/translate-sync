@@ -165,6 +165,7 @@ test('an exhausted source ends the run and reports trailing rows', async () => {
 	assert.deepEqual(h.right, ['R1', 'r2', 'r3']);
 	assert.ok(logHas(/source exhausted/));
 	assert.match(h.status.at(-1), /2 untranslated trailing rows/);
+	assert.equal(h.status.slice(0, -1).some((line) => line.includes('trailing')), false, 'trailing rows reported mid-run');
 });
 
 test('start refuses to walk without two open files', async () => {
