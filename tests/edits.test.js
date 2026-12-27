@@ -134,3 +134,14 @@ test('a row undo scoped to one side ignores the other side at the same index', (
 	assert.equal(edits.undoAt(1, { left }).ok, true);
 	assert.deepEqual(left, ['L1', 'L2']);
 });
+
+test('the log keeps the newest ops up to a long walk length', () => {
+	edits.reset();
+	const lines = ['x'];
+	assert.ok(edits.limit >= 2000, 'a long walk must stay reversible from the op log');
+	for (let i = 0; i < edits.limit + 25; i++) edits.splice(lines, 'right', 0, 0, [`v${i}`], 'agent');
+	assert.equal(edits.ops.length, edits.limit);
+	assert.equal(edits.ops.at(-1).after[0], `v${edits.limit + 24}`);
+	assert.equal(edits.ops[0].after[0], 'v25');
+	assert.equal(edits.undoAt(0, { right: lines }).ok, true);
+});

@@ -3,7 +3,8 @@
 (function (root) {
 	const TS = (root.TS ||= {});
 
-	const OP_LIMIT = 500;
+	// A walk of a few thousand lines has to stay reversible, so the log outlives one long run.
+	const OP_LIMIT = 2000;
 
 	function sameLines(a, b) {
 		if (a.length !== b.length) return false;

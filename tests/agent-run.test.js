@@ -309,3 +309,15 @@ test('a failed save is reported and the walk keeps its buffer', async () => {
 	await waitFor(() => agent.state.cursor.saveErrors === 2);
 	assert.match(agent.state.log.join('\n'), /save failed: disk full/);
 });
+
+test('revertRun skips rows the user already undid instead of stopping', async () => {
+	harness((index) => re(index + 1));
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(edits.undoAt(1, { right: globalThis.TS.state.right.lines }).ok, true);
+	TS.editor.invalidateAll();
+	assert.deepEqual(globalThis.TS.state.right.lines, ['R1', 'r2', 'R3']);
+	assert.equal(agent.revertRun(), 2);
+	assert.deepEqual(globalThis.TS.state.right.lines, ['r1', 'r2', 'r3']);
+	assert.ok(logHas(/reverted 2 steps/));
+});

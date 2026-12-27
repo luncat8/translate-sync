@@ -471,14 +471,26 @@
 		status('stopping after the current request…');
 	}
 
+	// Reverse the run newest-first. A row the user already undid or edited by hand is left
+	// alone and reported, because inventing a splice there is how a rollback eats text.
 	function revertRun() {
 		const c = run.cursor;
 		if (!c?.stepOps?.length) return 0;
 		const buffers = { left: TS.state.left.lines, right: TS.state.right.lines };
 		let reverted = 0;
+		let kept = 0;
 		while (c.stepOps.length) {
 			const step = c.stepOps[c.stepOps.length - 1];
-			if (!TS.edits.revert(step.op, buffers).ok) break;
+			if (step.op.undone) {
+				c.stepOps.pop();
+				c.leftIndex = step.leftIndex;
+				c.rightIndex = step.rightIndex;
+				continue;
+			}
+			if (!TS.edits.revert(step.op, buffers).ok) {
+				kept++;
+				break;
+			}
 			c.stepOps.pop();
 			reverted++;
 			c.leftIndex = step.leftIndex;
@@ -489,7 +501,7 @@
 		TS.editor.onStateChange?.('right');
 		void flushSave();
 		TS.store.saveAgentCursor(c.leftIndex, c.rightIndex);
-		logStep(`reverted ${reverted} step${reverted === 1 ? '' : 's'}`);
+		logStep(`reverted ${reverted} step${reverted === 1 ? '' : 's'}${kept ? `, ${kept} left as edited` : ''}`);
 		return reverted;
 	}
 
