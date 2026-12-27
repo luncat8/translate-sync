@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const linkFile = require('./link-file.js');
+const projectFile = require('./project-file.js');
 const { ROOT, writeAtomic } = require('./server.js');
 
 globalThis.TS ||= {};
@@ -136,6 +137,9 @@ function dump(sourceArg, targetArg, sourceAbs, targetAbs, left, right, context) 
 	for (const [leftText, rights] of Object.entries(pairs))
 		for (const rightText of rights) pairLines.push(`left "${leftText}" -> right "${rightText}"`);
 	out.push(...(pairLines.length ? pairLines : ['(none)']));
+	const gap = core.nextUntranslatedRow(left, right, 0);
+	out.push('[resume]', gap === null ? 'nothing left: every source row has its own translation'
+		: `first row to translate: line ${gap + 1} — continue the answers file from there`);
 	out.push('[walk system prompt]', agent.DEFAULT_SYSTEM);
 	out.push('[answers file]', [
 		'Write one answer chunk per walked row, chunks separated by a line containing only ---.',
@@ -143,6 +147,35 @@ function dump(sourceArg, targetArg, sourceAbs, targetAbs, left, right, context) 
 		`Apply with: node walk-cli.js apply ${sourceArg} ${targetArg} --answers <file> --write --accept-all`,
 	].join('\n'));
 	return out.join('\n');
+}
+
+// Root-relative, because a project file is meant to be portable inside the served tree.
+function relInside(abs) {
+	const rel = path.relative(ROOT, abs).split(path.sep).join('/');
+	return rel && !rel.startsWith('../') && !path.isAbsolute(rel) ? rel : '';
+}
+
+// A scripted walk and the browser have to agree on where the work stopped, so the run
+// that writes the target also refreshes the project companion the editor loads back.
+async function updateProject(sourceAbs, targetAbs, cursor, grouped) {
+	const source = relInside(sourceAbs);
+	const target = relInside(targetAbs);
+	if (!source || !target) return '';
+	const abs = projectFile.projectPath(sourceAbs);
+	let previous = null;
+	try { previous = projectFile.deserialize(fs.readFileSync(abs, 'utf8')); } catch { previous = null; }
+	const text = projectFile.serialize({
+		...previous,
+		version: projectFile.PROJECT_VERSION,
+		source,
+		target,
+		view: { line: cursor.leftIndex, side: 'right', caret: { left: 0, right: 0 } },
+		cursor: projectFile.mergeCursors(previous?.cursor, [{ source, target, leftIndex: cursor.leftIndex, rightIndex: cursor.rightIndex }]),
+		links: grouped,
+	});
+	if (!text) return '';
+	await writeAtomic(abs, text);
+	return source + projectFile.PROJECT_EXT;
 }
 
 async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, options) {
@@ -170,6 +203,10 @@ async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, op
 			break;
 		}
 		if (!check.noop) right.splice(ri, answer.replaced, ...answer.right);
+		// A row answered one-to-one is its translation: linking it lets the next run — or the
+		// editor after a reload — skip the row instead of asking for it again.
+		if (options.acceptAll && answer.consumed === 1 && answer.replaced <= 1 && answer.produced === 1)
+			links.acceptPair(left[li], answer.right[0], false);
 		out.push(`line ${li + 1} -> ${ri + 1} ${agent.caseLabel(answer, check.noop)} (${answer.consumed}/${answer.replaced}/${answer.produced})`);
 		Object.assign(cursor, agent.advance(cursor, answer));
 		stats.done++;
@@ -185,8 +222,10 @@ async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, op
 	if (options.write) {
 		await writeAtomic(targetAbs, core.joinText(right));
 		const grouped = await persistLinks(sourceAbs, targetAbs, left, right);
+		const project = await updateProject(sourceAbs, targetAbs, cursor, grouped);
 		out.push(`wrote ${targetArg} (${right.length} lines)`);
 		out.push(`links: ${companionAbs(targetAbs)} (${countPairs(grouped)} pairs)`);
+		out.push(project ? `project: ${project} (resume at line ${cursor.leftIndex + 1})` : 'project: outside the served root, not written');
 	} else {
 		out.push('[target result]', core.joinText(right));
 		out.push(`dry run: would write ${targetArg} and ${companionAbs(targetAbs)}`);

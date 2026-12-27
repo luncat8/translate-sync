@@ -3,63 +3,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-
-let jsdom = null;
-try {
-	jsdom = require('jsdom');
-} catch {
-	jsdom = null;
-}
-
-function listen(instance) {
-	if (instance.listening) return Promise.resolve(instance.address().port);
-	return new Promise((resolve) => instance.listen(0, '127.0.0.1', () => resolve(instance.address().port)));
-}
-
-function close(instance) {
-	return new Promise((resolve) => {
-		instance.close(resolve);
-		instance.closeAllConnections?.();
-	});
-}
-
-// jsdom has no canvas metrics, no client rects and no fetch; the app needs all three shapes.
-function polyfill(window) {
-	window.fetch = (input, init) => globalThis.fetch(new window.URL(input, window.location.href).href, init);
-	window.HTMLCanvasElement.prototype.getContext = () => ({
-		font: '',
-		letterSpacing: '',
-		measureText: (text) => ({ width: String(text).length * 7.8 }),
-	});
-	window.Range.prototype.getClientRects = () => Object.assign([], { item: () => null });
-	window.Range.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, width: 0, height: 0 });
-}
+const { jsdom, listen, close, boot } = require('./dom-harness.js');
 
 test('the walk updates the rendered rows and revertRun restores them', { timeout: 30000 }, async (t) => {
 	if (!jsdom) return t.skip('jsdom is not installed (npm i --no-save jsdom)');
-	const { JSDOM, VirtualConsole } = jsdom;
 	const { server } = require('../server.js');
 	const port = await listen(server);
 	t.after(() => close(server));
-	const problems = [];
-	const console_ = new VirtualConsole();
-	console_.on('jsdomError', (error) => problems.push(error.message));
-	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-	const dom = await JSDOM.fromURL(`http://127.0.0.1:${port}/`, {
-		runScripts: 'dangerously',
-		resources: 'usable',
-		virtualConsole: console_,
-		beforeParse: polyfill,
-	});
-	t.after(() => dom.window.close());
-	const win = dom.window;
 	const names = ['core', 'store', 'links', 'edits', 'editor', 'llm', 'agent', 'guiTest', 'llmUI'];
-	let TS = null;
-	for (let i = 0; i < 100; i++) {
-		TS = win.TS;
-		if (TS && names.every((name) => TS[name])) break;
-		await sleep(50);
-	}
+	const { dom, win, TS, problems } = await boot(port, names);
+	t.after(() => dom.window.close());
+	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 	for (const name of names) assert.ok(TS?.[name], `${name} did not register on TS`);
 	assert.equal(TS.guiTest.fill(true), true, 'the GUI fixture did not fill');
 	assert.equal(TS.state.left.lines.length, 600, 'the fixture is not 600 lines');

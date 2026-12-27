@@ -296,6 +296,7 @@
 		try {
 			await TS.api.write(TS.state.right.path, fileText('right'));
 			TS.state.right.dirty = false;
+			await TS.links.persist();
 			TS.history?.saved?.('right');
 		} catch (error) {
 			if (run.cursor) run.cursor.saveErrors += 1;
@@ -437,9 +438,14 @@
 			return halt(li, `the model says the rows do not match: ${answer.mismatch}${where}`);
 		}
 		const counts = `${answer.consumed}/${answer.replaced}/${answer.produced}`;
+		// A row the answer matched one-to-one is a translation worth remembering: linked,
+		// the next run or the next session skips it instead of asking the model again.
+		const accepted = answer.consumed === 1 && answer.replaced <= 1 && answer.produced === 1
+			&& TS.links.acceptPair(L[li], answer.right[0]);
+		const mark = accepted ? ' linked' : '';
 		if (check.noop) {
 			c.done += 1;
-			logStep(`line ${li + 1} ${caseLabel(answer, true)} (${counts}) ${elapsed} ms`);
+			logStep(`line ${li + 1} ${caseLabel(answer, true)} (${counts}) ${elapsed} ms${mark}`);
 			Object.assign(c, advance(c, answer));
 			saveCursor(c);
 			return { kind: 'noop', answer };
@@ -452,7 +458,7 @@
 		c.done += 1;
 		Object.assign(c, advance(c, answer));
 		saveCursor(c);
-		logStep(`line ${li + 1} -> ${ri + 1} ${caseLabel(answer, false)} (${counts}) ${elapsed} ms`);
+		logStep(`line ${li + 1} -> ${ri + 1} ${caseLabel(answer, false)} (${counts}) ${elapsed} ms${mark}`);
 		TS.editor.setActive(c.leftIndex, s.activeSide, { scroll: true });
 		return { kind: 'applied', answer };
 	}

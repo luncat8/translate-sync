@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const agent = require('../agent.js');
 const edits = require('../edits.js');
 const core = require('../core.js');
+const { makeLinks } = require('./links-stub.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,11 +57,7 @@ function harness(answer, options = {}) {
 			render() {},
 			onStateChange() {},
 		},
-		links: {
-			byLeft: new Map((options.accepted || []).map(([l, r]) => [l, new Map([[r, { left: l, right: r }]])])),
-			byRight: new Map((options.accepted || []).map(([l, r]) => [r, new Map([[l, { left: l, right: r }]])])),
-			pairAt(leftText, rightText) { return this.byLeft.get(leftText)?.get(rightText); },
-		},
+		links: makeLinks(options.accepted),
 		llm: {
 			async chat(request) {
 				calls.push(request);
@@ -103,6 +100,21 @@ test('the walk inserts a missing translation without deleting anything', async (
 	]);
 	assert.equal(agent.state.cursor.done, 3);
 	assert.equal(agent.state.cursor.leftIndex, 3);
+});
+
+test('a one-to-one answer becomes an accepted pair, a split one does not', async () => {
+	const h = harness((index) => [re(1), GAP, re(2)][index]);
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running), 'walk did not finish');
+	const linked = globalThis.TS.links;
+	assert.ok(linked.pairAt('a1', 'R1'), 'the updated row was not linked');
+	assert.ok(linked.pairAt('a2', 'R-inserted'), 'the filled row was not linked');
+	assert.ok(linked.persisted > 0, 'the companion was never written with the run');
+
+	const split = harness('consumed: 1\nreplaced: 1\nproduced: 2\nsupersedes:\n\tr1\nright:\n\tR1a\n\tR1b');
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running), 'split walk did not finish');
+	assert.ok(!globalThis.TS.links.pairAt('a1', 'R1a'), 'a row split in two must not claim a pair');
 });
 
 test('the system and run header stay identical across steps while the step changes', async () => {

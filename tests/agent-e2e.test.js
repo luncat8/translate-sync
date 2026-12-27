@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 
 const agent = require('../agent.js');
+const { makeLinks } = require('./links-stub.js');
 const llm = require('../llm.js');
 
 function listen(instance) {
@@ -91,7 +92,7 @@ test('a walk run drives the proxy, keeps one cached prefix, and only ever splice
 			render() {},
 			onStateChange() {},
 		},
-		links: { byLeft: new Map(), byRight: new Map(), pairAt() {} },
+		links: makeLinks(),
 		llm,
 		store: { saveSoon() {}, saveAgentCursor() {}, agentCursor: () => null },
 	});

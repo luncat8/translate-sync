@@ -91,6 +91,28 @@ test('apply dry-run changes nothing; --write updates target and companion in pla
 	assert.equal(fs.readFileSync(paths['b.txt'], 'utf8'), 'Un\n\nDeux');
 });
 
+test('a partial run links what it wrote, so the next run starts past it', async (t) => {
+	const { paths } = fixture(t, {
+		'a.txt': 'One\nTwo\nThree',
+		'b.txt': '',
+		'first.txt': 'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\t\nright:\n\tUn',
+		'next.txt': 'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tDeux\n---\nconsumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tTrois',
+	});
+	const first = await run(['apply', paths['a.txt'], paths['b.txt'], '--answers', paths['first.txt'], '--accept-all', '--write']);
+	assert.match(first.stdout, /line 1 -> 1 update/);
+	assert.match(first.stdout, /\(1 pairs\)/);
+	assert.match(first.stdout, /stopped at line 2/);
+
+	const resume = await run(['dump', paths['a.txt'], paths['b.txt']]);
+	assert.match(resume.stdout, /first row to translate: line 2/);
+
+	const second = await run(['apply', paths['a.txt'], paths['b.txt'], '--answers', paths['next.txt'], '--accept-all', '--write']);
+	assert.equal(second.code, 0, second.stdout);
+	assert.match(second.stdout, /done 2, linked 1, blank 0/);
+	assert.match(second.stdout, /\(3 pairs\)/);
+	assert.equal(fs.readFileSync(paths['b.txt'], 'utf8'), 'Un\nDeux\nTrois');
+});
+
 test('a rejected answer stops the replay, exiting non-zero with progress written', async (t) => {
 	const bad = ANSWERS.replace('\t...', '\tWrong');
 	const { paths } = fixture(t, { 'a.txt': 'One\n\nTwo', 'b.txt': 'Uno\n...', 'answers.txt': bad });
