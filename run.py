@@ -8,11 +8,15 @@ Usage: python run.py [--port N] [--no-browser]
 Environment: PORT, TS_ROOT, NODE_BIN.
 """
 
+import sys
+
+# The launcher must never leave a __pycache__ folder in the translation tree.
+sys.dont_write_bytecode = True
+
 import os
 import shutil
 import signal
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
