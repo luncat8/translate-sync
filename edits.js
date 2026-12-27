@@ -51,30 +51,33 @@ TS.edits = {
 		return this.record(side, index, before, parts, kind);
 	},
 
-	findAt(index, undone) {
+	// Only ops whose side is present in `buffers` are candidates, so a caller can undo one pane.
+	findAt(index, undone, buffers) {
 		for (let i = this.ops.length - 1; i >= 0; i--) {
 			const op = this.ops[i];
-			if (op.index === index && op.undone === undone) return op;
+			if (op.index !== index || op.undone !== undone) continue;
+			if (buffers && !(op.side in buffers)) continue;
+			return op;
 		}
 		return null;
 	},
 
-	canUndoAt(index) {
-		return Boolean(this.findAt(index, false));
+	canUndoAt(index, buffers) {
+		return Boolean(this.findAt(index, false, buffers));
 	},
 
-	canRedoAt(index) {
-		return Boolean(this.findAt(index, true));
+	canRedoAt(index, buffers) {
+		return Boolean(this.findAt(index, true, buffers));
 	},
 
 	undoAt(index, buffers) {
-		const op = this.findAt(index, false);
+		const op = this.findAt(index, false, buffers);
 		if (!op) return { ok: false, reason: 'noop' };
 		return this.revert(op, buffers);
 	},
 
 	redoAt(index, buffers) {
-		const op = this.findAt(index, true);
+		const op = this.findAt(index, true, buffers);
 		if (!op) return { ok: false, reason: 'noop' };
 		return this.replay(op, buffers);
 	},

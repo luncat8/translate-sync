@@ -66,3 +66,38 @@ test('chat keeps request data when the local API cannot be reached', async () =>
 		globalThis.fetch = originalFetch;
 	}
 });
+
+test('chat keeps a prepared walk prefix and only sends the knobs it was given', async () => {
+	const originalFetch = globalThis.fetch;
+	const sent = [];
+	globalThis.fetch = async (url, init) => {
+		sent.push(JSON.parse(init.body));
+		return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'consumed: 1' } }] }) };
+	};
+	try {
+		const result = await llm.chat({
+			baseUrl: 'http://127.0.0.1:1/v1',
+			model: 'm',
+			messages: [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'RUN' }, { role: 'user', content: 'STEP' }],
+			maxTokens: 42,
+			reasoningEffort: 'minimal',
+		});
+		assert.equal(result.text, 'consumed: 1');
+		assert.equal(sent[0].messages[0].role, 'system');
+		assert.equal(sent[0].max_tokens, 42);
+		assert.equal(sent[0].reasoning_effort, 'minimal');
+		assert.equal(sent[0].chat_template_kwargs, undefined);
+		await llm.chat({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', messages: ['plain string turn'], chatTemplateKwargs: { enable_thinking: false } });
+		assert.deepEqual(sent[1].messages, [{ role: 'user', content: 'plain string turn' }]);
+		assert.deepEqual(sent[1].chat_template_kwargs, { enable_thinking: false });
+		assert.equal(sent[1].max_tokens, undefined);
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+});
+
+test('thinking knobs stay empty when the model rejects both labels', () => {
+	assert.deepEqual(llm.effortKnobs('off'), { chatTemplateKwargs: { enable_thinking: false } });
+	assert.deepEqual(llm.effortKnobs('low'), { reasoningEffort: 'minimal' });
+	assert.deepEqual(llm.effortKnobs('plain'), {});
+});

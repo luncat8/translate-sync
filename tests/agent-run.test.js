@@ -1,0 +1,215 @@
+// owns: headless walk-loop tests against stubbed editor/llm/links
+// edit for: run control, apply semantics, KV prefix stability
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const agent = require('../agent.js');
+const edits = require('../edits.js');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(predicate, limit = 200) {
+	for (let i = 0; i < limit; i++) {
+		if (predicate()) return true;
+		await sleep(1);
+	}
+	return false;
+}
+
+const re = (n) => `consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tr${n}\nright:\n\tR${n}`;
+const GAP = 'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tR-inserted';
+
+function logHas(re2) {
+	return agent.state.log.some((entry) => re2.test(entry));
+}
+
+function harness(answer, options = {}) {
+	const left = (options.left || ['a1', 'a2', 'a3']).slice();
+	const right = (options.right || ['r1', 'r2', 'r3']).slice();
+	const calls = [];
+	const splices = [];
+	const status = [];
+	Object.assign(globalThis.TS, {
+		state: {
+			left: { lines: left, path: 'l.txt' },
+			right: { lines: right, path: 'r.txt' },
+			activeLine: 0,
+			activeSide: 'left',
+			settings: { llmServer: 'http://x/v1', llmModel: 'm', agentOnReject: options.onReject, agentEffort: options.effort || 'off' },
+		},
+		editor: {
+			spliceLines(side, index, deleteCount, parts) {
+				splices.push({ side, index, deleteCount, parts: parts.slice() });
+				return edits.splice(right, side, index, deleteCount, parts, 'agent');
+			},
+			setActive() {},
+			invalidateAll() {},
+			render() {},
+			onStateChange() {},
+		},
+		links: {
+			byLeft: new Map((options.accepted || []).map(([l, r]) => [l, new Map([[r, { left: l, right: r }]])])),
+			byRight: new Map((options.accepted || []).map(([l, r]) => [r, new Map([[l, { left: l, right: r }]])])),
+			pairAt(leftText, rightText) { return this.byLeft.get(leftText)?.get(rightText); },
+		},
+		llm: {
+			async chat(request) {
+				calls.push(request);
+				if (options.fail) throw new Error(options.fail);
+				const next = typeof answer === 'function' ? answer(calls.length - 1, request) : answer;
+				return { text: next, request: {}, response: {} };
+			},
+			effortKnobs: () => ({}),
+			async thinkingKnobs() { return {}; },
+			addLog() {},
+		},
+		store: { saveSoon() {}, saveAgentCursor() {}, agentCursor: () => null },
+	});
+	edits.reset();
+	agent.state.onStatus = (text) => status.push(text);
+	agent.state.onStep = null;
+	agent.state.log = [];
+	agent.state.cursor = null;
+	agent.state.running = false;
+	agent.state.stopRequested = false;
+	return { calls, splices, right, left, status };
+}
+
+test('the walk inserts a missing translation without deleting anything', async () => {
+	const h = harness((index) => [re(1), GAP, re(2)][index]);
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running), 'walk did not finish');
+	assert.deepEqual(h.right, ['R1', 'R-inserted', 'R2', 'r3']);
+	assert.deepEqual(h.splices.map((s) => [s.side, s.index, s.deleteCount, s.parts]), [
+		['right', 0, 1, ['R1']],
+		['right', 1, 0, ['R-inserted']],
+		['right', 2, 1, ['R2']],
+	]);
+	assert.equal(agent.state.cursor.done, 3);
+	assert.equal(agent.state.cursor.leftIndex, 3);
+});
+
+test('the system and run header stay identical across steps while the step changes', async () => {
+	const h = harness((index) => re(index + 1));
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 3);
+	assert.equal(h.calls[0].messages.length, 3);
+	assert.equal(h.calls[0].messages[0].role, 'system');
+	const prefix = h.calls[0].messages.slice(0, 2).map((m) => m.content);
+	for (const call of h.calls.slice(1)) {
+		assert.deepEqual(call.messages.slice(0, 2).map((m) => m.content), prefix);
+		assert.notEqual(call.messages[2].content, h.calls[0].messages[2].content);
+	}
+});
+
+test('already linked rows advance without a request', async () => {
+	const h = harness(GAP, { left: ['a1', 'a2'], right: ['r1', 'r2'], accepted: [['a1', 'r1']] });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 1);
+	assert.ok(logHas(/line 1 linked/));
+	assert.equal(agent.state.cursor.skipped, 1);
+	assert.deepEqual(h.right, ['r1', 'R-inserted', 'r2']);
+});
+
+test('a broken answer stops the run and changes nothing', async () => {
+	const h = harness('I think the translation is fine.');
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.splices.length, 0);
+	assert.deepEqual(h.right, ['r1', 'r2', 'r3']);
+	assert.equal(agent.state.cursor.failed, 1);
+	assert.ok(logHas(/stopped on line 1/));
+});
+
+test('reject policy skip moves past the line and keeps walking', async () => {
+	const h = harness((index) => (index === 0 ? 'nonsense' : re(1)), {
+		left: ['a1', 'a2'],
+		right: ['r1', 'r2'],
+		onReject: 'skip',
+	});
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 2);
+	assert.equal(agent.state.cursor.skipped, 1);
+	assert.equal(agent.state.cursor.done, 1);
+	assert.deepEqual(h.right, ['R1', 'r2']);
+	assert.ok(logHas(/line 1 rejected: consumed count/));
+});
+
+test('a transport error stops the run instead of looping', async () => {
+	const h = harness(null, { fail: 'connection refused' });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 1);
+	assert.ok(logHas(/stopped on line 1: request failed/));
+});
+
+test('stop ends the walk after the request in flight', async () => {
+	const h = harness((index) => {
+		if (index === 1) agent.stop();
+		return re(index + 1);
+	});
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 2);
+	assert.equal(agent.state.running, false);
+});
+
+test('an exhausted source ends the run and reports trailing rows', async () => {
+	const h = harness(re(1), { left: ['a1'], right: ['r1', 'r2', 'r3'] });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 1);
+	assert.deepEqual(h.right, ['R1', 'r2', 'r3']);
+	assert.ok(logHas(/source exhausted/));
+	assert.match(h.status.at(-1), /2 untranslated trailing rows/);
+});
+
+test('start refuses to walk without two open files', async () => {
+	const h = harness(re(1), { left: [], right: [] });
+	assert.equal(agent.start(0), false);
+	assert.equal(h.calls.length, 0);
+	assert.match(h.status.at(-1), /Open both files/);
+});
+
+test('revertRun rolls the walk back to where it started', async () => {
+	harness((index) => re(index + 1));
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.deepEqual(globalThis.TS.state.right.lines, ['R1', 'R2', 'R3']);
+	assert.equal(agent.revertRun(), 3);
+	assert.deepEqual(globalThis.TS.state.right.lines, ['r1', 'r2', 'r3']);
+	assert.deepEqual([agent.state.cursor.leftIndex, agent.state.cursor.rightIndex], [0, 0]);
+	assert.equal(agent.state.cursor.stepOps.length, 0);
+	assert.ok(logHas(/reverted 3 steps/));
+});
+
+test('a step whose row the user edited by hand stops the rollback', async () => {
+	harness((index) => re(index + 1));
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	globalThis.TS.state.right.lines[1] = 'typed by hand';
+	assert.equal(agent.revertRun(), 1);
+	assert.deepEqual(globalThis.TS.state.right.lines, ['R1', 'typed by hand', 'r3']);
+	assert.deepEqual([agent.state.cursor.leftIndex, agent.state.cursor.rightIndex], [2, 2]);
+	assert.equal(agent.state.cursor.stepOps.length, 2);
+});
+
+test('a remembered alignment resumes on the saved row pair', async () => {
+	harness(re(2), { left: ['a1', 'a2', 'a3'], right: ['r1', 'r2', 'r3'] });
+	globalThis.TS.store.agentCursor = () => ({ leftIndex: 2, rightIndex: 1 });
+	agent.start();
+	assert.deepEqual([agent.state.cursor.leftIndex, agent.state.cursor.rightIndex], [2, 1]);
+	await waitFor(() => !agent.state.running);
+	assert.deepEqual(globalThis.TS.state.right.lines, ['r1', 'R2', 'r3']);
+});
+
+test('a saved cursor for another row does not move the right side', async () => {
+	harness(re(3), { left: ['a1', 'a2', 'a3'], right: ['r1', 'r2', 'r3'] });
+	globalThis.TS.store.agentCursor = () => ({ leftIndex: 0, rightIndex: 4 });
+	agent.start(2);
+	assert.deepEqual([agent.state.cursor.leftIndex, agent.state.cursor.rightIndex], [2, 2]);
+	await waitFor(() => !agent.state.running);
+	assert.deepEqual(globalThis.TS.state.right.lines, ['r1', 'r2', 'R3']);
+});

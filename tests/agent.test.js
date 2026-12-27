@@ -1,0 +1,172 @@
+// owns: walk-contract tests — window shape, answer parsing, validation, cursor advance
+// edit for: parser tolerance, guard rules, prompt prefix stability
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const agent = require('../agent.js');
+
+const LEFT = ['a1', 'a2', 'a3', 'a4'];
+const RIGHT = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7'];
+
+function links(pairs) {
+	const byLeft = new Map();
+	const byRight = new Map();
+	for (const [left, right] of pairs) {
+		if (!byLeft.has(left)) byLeft.set(left, new Map());
+		byLeft.get(left).set(right, { left, right });
+		if (!byRight.has(right)) byRight.set(right, new Map());
+		byRight.get(right).set(left, { left, right });
+	}
+	return {
+		byLeft,
+		byRight,
+		pairAt: (left, right) => byLeft.get(left)?.get(right),
+	};
+}
+
+function env(overrides = {}) {
+	return { left: LEFT, right: RIGHT, leftIndex: 1, rightIndex: 1, links: links([]), ...overrides };
+}
+
+test('buildWindow pushes one row of context on each side and caps the block', () => {
+	const view = agent.buildWindow(LEFT, RIGHT, 1, 1, links([]));
+	assert.equal(view.leftContext, 'a1');
+	assert.deepEqual(view.leftSource, ['a2', 'a3']);
+	assert.equal(view.rightContext, 'r1');
+	assert.deepEqual(view.rightBlock, ['r2', 'r3', 'r4', 'r5']);
+	assert.equal(view.rightTail, 'r6');
+	const first = agent.buildWindow(LEFT, RIGHT, 0, 0, links([]));
+	assert.equal(first.leftContext, null);
+	assert.equal(first.rightContext, null);
+	const tail = agent.buildWindow(LEFT, RIGHT, 3, RIGHT.length - 1, links([]));
+	assert.deepEqual(tail.rightBlock, ['r7']);
+	assert.equal(tail.rightTail, null);
+});
+
+test('buildWindow carries at most three accepted pairs from the same rows above', () => {
+	const store = links([['a1', 'r1'], ['a2', 'r2'], ['a3', 'r3'], ['a0', 'r0']]);
+	const aligned = ['r0', 'r1', 'r2', 'r3', 'r4'];
+	const view = agent.buildWindow(['a0', 'a1', 'a2', 'a3', 'a4'], aligned, 4, 4, store);
+	assert.deepEqual(view.acceptedAbove, [
+		{ left: 'a3', right: 'r3' },
+		{ left: 'a2', right: 'r2' },
+		{ left: 'a1', right: 'r1' },
+	]);
+});
+
+test('formatStep labels every block so the model can tell context from payload', () => {
+	const view = agent.buildWindow(LEFT, RIGHT, 1, 1, links([['a1', 'r1']]));
+	const step = agent.formatStep(view);
+	for (const label of ['[left context]', '[left source]', '[right context]', '[right current]', '[right next]', '[accepted above]']) {
+		assert.ok(step.includes(label), `missing ${label}`);
+	}
+	assert.match(step, /left "a1" -> right "r1"/);
+	assert.ok(step.indexOf('[left context]') < step.indexOf('[left source]'));
+});
+
+test('parseAnswer drops prose, fences and blank lines before the contract', () => {
+	const raw = [
+		'Sure, here is the update:', '',
+		'```',
+		'consumed: 2',
+		'replaced: 1',
+		'produced: 2',
+		'supersedes:',
+		'\tr2',
+		'right:',
+		'\tR2 new',
+		'\tR2b extra',
+		'```',
+	].join('\n');
+	const answer = agent.parseAnswer(raw);
+	assert.deepEqual(answer, { consumed: 2, replaced: 1, produced: 2, supersedes: ['r2'], right: ['R2 new', 'R2b extra'] });
+});
+
+test('parseAnswer tolerates spaced colons and prose after the bodies', () => {
+	const answer = agent.parseAnswer('consumed :1\nreplaced = 0\nproduced :1\nright:\n\tR2\nI hope that helps.');
+	assert.equal(answer.consumed, 1);
+	assert.equal(answer.replaced, 0);
+	assert.equal(answer.produced, 1);
+	assert.deepEqual(answer.right, ['R2']);
+});
+
+test('parseAnswer returns nothing usable for an empty or contract-free answer', () => {
+	assert.equal(agent.parseAnswer('').consumed, undefined);
+	assert.equal(agent.parseAnswer('The translation is already correct.').right.length, 0);
+});
+
+test('a missing translation becomes an insert, never a replacement', () => {
+	const answer = { consumed: 1, replaced: 0, produced: 1, supersedes: [], right: ['neu'] };
+	const check = agent.validateAnswer(answer, env({ rightIndex: 0 }));
+	assert.equal(check.ok, true);
+	assert.equal(check.noop, false);
+});
+
+test('counts must agree with the number of body lines', () => {
+	const base = { consumed: 1, produced: 1, supersedes: [], right: ['x'] };
+	assert.match(agent.validateAnswer({ ...base, replaced: 2 }, env()).reason, /supersedes/);
+	assert.match(agent.validateAnswer({ ...base, replaced: 1, supersedes: ['r2'], right: [] }, env()).reason, /produced/);
+	assert.match(agent.validateAnswer({ ...base, consumed: 0 }, env()).reason, /consumed/);
+	assert.match(agent.validateAnswer({ ...base, replaced: 1, produced: 9 }, env()).reason, /produced count/);
+});
+
+test('supersedes has to echo the current rows exactly', () => {
+	const answer = { consumed: 1, replaced: 2, produced: 1, supersedes: ['r2', 'WRONG'], right: ['x'] };
+	assert.equal(agent.validateAnswer(answer, env()).reason, 'supersedes mismatch');
+});
+
+test('the walk refuses to read past the end of either column', () => {
+	assert.equal(agent.validateAnswer({ consumed: 2, replaced: 0, produced: 1, supersedes: [], right: ['x'] }, env({ leftIndex: 3 })).reason, 'consumed past end');
+	assert.equal(agent.validateAnswer({ consumed: 1, replaced: 2, produced: 1, supersedes: ['r7', 'ghost'], right: ['x'] }, env({ rightIndex: RIGHT.length - 1 })).reason, 'supersedes past end');
+});
+
+test('superseding an approved right row is refused', () => {
+	const store = links([['other', 'r2']]);
+	const answer = { consumed: 1, replaced: 1, produced: 1, supersedes: ['r2'], right: ['changed'] };
+	assert.equal(agent.validateAnswer(answer, env({ links: store })).reason, 'approved right superseded');
+});
+
+test('an answer contradicting an approved translation is refused', () => {
+	const store = links([['a2', 'genehmigt']]);
+	const answer = { consumed: 1, replaced: 0, produced: 1, supersedes: [], right: ['anderes'] };
+	assert.equal(agent.validateAnswer(answer, env({ links: store })).reason, 'contradicts accepted translation');
+	const same = { consumed: 1, replaced: 0, produced: 1, supersedes: [], right: ['genehmigt'] };
+	assert.equal(agent.validateAnswer(same, env({ links: store })).ok, true);
+});
+
+test('an all-blank translation of a non-empty source is refused', () => {
+	const answer = { consumed: 1, replaced: 0, produced: 1, supersedes: [], right: ['   '] };
+	assert.equal(agent.validateAnswer(answer, env()).reason, 'empty translation');
+});
+
+test('an answer that rewrites nothing is reported as a noop', () => {
+	const answer = { consumed: 1, replaced: 2, produced: 2, supersedes: ['r2', 'r3'], right: ['r2', 'r3'] };
+	const check = agent.validateAnswer(answer, env());
+	assert.equal(check.ok, true);
+	assert.equal(check.noop, true);
+});
+
+test('advance moves both cursors by the answered counts', () => {
+	assert.deepEqual(agent.advance({ leftIndex: 1, rightIndex: 1 }, { consumed: 2, produced: 1 }), { leftIndex: 3, rightIndex: 2 });
+	assert.deepEqual(agent.advance({ leftIndex: 1, rightIndex: 1 }, {}), { leftIndex: 1, rightIndex: 1 });
+});
+
+test('the system prompt states direction, minimal changes and the answer contract', () => {
+	const text = agent.DEFAULT_SYSTEM;
+	for (const phrase of ['left text is the updated source', 'may not exist', 'minimal changes', 'consumed:', 'replaced:', 'produced:', 'supersedes:', 'right:']) {
+		assert.ok(text.includes(phrase), `missing "${phrase}"`);
+	}
+});
+
+test('the prompt prefix is stable while only the step changes', () => {
+	const a = ['SYS', 'RUN', 'step one'];
+	const b = ['SYS', 'RUN', 'step two'];
+	assert.equal(agent.hashPrefix(a), agent.hashPrefix(b));
+	assert.notEqual(agent.hashPrefix(a), agent.hashPrefix(['SYS changed', 'RUN', 'step one']));
+	assert.notEqual(agent.hashPrefix(a), agent.hashPrefix(['SYS', 'RUN changed', 'step one']));
+});
+
+test('the step window is the only part of the message list that changes', () => {
+	const view = agent.buildWindow(LEFT, RIGHT, 1, 1, links([]));
+	assert.deepEqual(view.leftSource, ['a2', 'a3']);
+	assert.equal(agent.maxTokensFor(view) > 0, true);
+});

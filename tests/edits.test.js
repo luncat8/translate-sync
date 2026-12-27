@@ -119,3 +119,18 @@ test('revert() reverses one recorded op out of order, for reverting a run step',
 	assert.equal(edits.revert(first, { right }).ok, true);
 	assert.deepEqual(right, ['a', 'b', 'c']);
 });
+
+test('a row undo scoped to one side ignores the other side at the same index', () => {
+	edits.reset();
+	const left = ['L1', 'L2'];
+	const right = ['R1', 'R2'];
+	edits.splice(left, 'left', 1, 1, ['L2 edited'], 'edit');
+	edits.splice(right, 'right', 1, 1, ['R2 agent'], 'agent');
+	assert.equal(edits.undoAt(1, { right }).ok, true);
+	assert.deepEqual(right, ['R1', 'R2']);
+	assert.deepEqual(left, ['L1', 'L2 edited']);
+	assert.equal(edits.canRedoAt(1, { left }), false);
+	assert.equal(edits.canRedoAt(1, { right }), true);
+	assert.equal(edits.undoAt(1, { left }).ok, true);
+	assert.deepEqual(left, ['L1', 'L2']);
+});

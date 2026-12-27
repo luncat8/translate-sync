@@ -84,3 +84,44 @@ test('custom LLM probe and chat proxy use a running local OpenAI-compatible serv
 	});
 	assert.equal(rejected.status, 403);
 });
+
+test('chat proxy forwards the walk knobs and drops unknown fields', async (t) => {
+	let chatBody = '';
+	const mock = http.createServer((req, res) => {
+		if (req.url !== '/v1/chat/completions') {
+			res.writeHead(404);
+			res.end();
+			return;
+		}
+		req.on('data', (chunk) => { chatBody += chunk; });
+		req.on('end', () => {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify({ choices: [{ message: { content: 'consumed: 1' } }] }));
+		});
+	});
+	const mockPort = await listen(mock);
+	const appPort = await listen(server);
+	t.after(() => { close(mock); close(server); });
+	const res = await fetch(`http://127.0.0.1:${appPort}/api/llm/chat`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({
+			baseUrl: `http://127.0.0.1:${mockPort}/v1`,
+			model: 'mock',
+			messages: [{ role: 'system', content: 'SYS' }],
+			max_tokens: 33,
+			stop: ['###'],
+			reasoning_effort: 'minimal',
+			chat_template_kwargs: { enable_thinking: false },
+			baseUrlExtra: 'ignore me',
+		}),
+	});
+	assert.equal(res.status, 200);
+	const forwarded = JSON.parse(chatBody);
+	assert.equal(forwarded.max_tokens, 33);
+	assert.deepEqual(forwarded.stop, ['###']);
+	assert.equal(forwarded.reasoning_effort, 'minimal');
+	assert.deepEqual(forwarded.chat_template_kwargs, { enable_thinking: false });
+	assert.equal(forwarded.baseUrlExtra, undefined);
+	assert.equal(forwarded.messages[0].role, 'system');
+});

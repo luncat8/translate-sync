@@ -28,6 +28,8 @@ function sentenceInfo() {
 	return { side: point.side, line: point.line, spans, span, ordinal: span ? span.index : -1 };
 }
 
+let walkNote = '';
+
 function updateStatus(extra) {
 	const info = sentenceInfo();
 	const seg = info.span ? `sentence ${info.ordinal + 1}/${info.spans.length} "${info.span.text}"` : 'no sentence';
@@ -35,7 +37,7 @@ function updateStatus(extra) {
 		? `copied ${state.lastCopy.kind} @ line ${state.lastCopy.line + 1}${state.lastCopy.kind === 'sentence' ? ` #${state.lastCopy.seg + 1}` : ''}`
 		: 'nothing copied yet';
 	const dirty = ['left', 'right'].filter((side) => state[side].dirty).join(', ');
-	setStatus(extra || `Line ${info.line + 1} · ${info.side} · ${seg} · ${copied}${dirty ? ` · unsaved: ${dirty}` : ''}`);
+	setStatus(extra || `Line ${info.line + 1} · ${info.side} · ${seg} · ${copied}${dirty ? ` · unsaved: ${dirty}` : ''}${walkNote ? ` · ${walkNote}` : ''}`);
 	updateSaveButtons();
 }
 
@@ -508,9 +510,23 @@ async function runGuiChecks() {
 	setStatus(`GUI checks finished: ${results.filter((r) => r.startsWith('PASS')).length}/${results.length} passed — details below the panes.`);
 }
 
+function reportRowUndo(index, forward) {
+	const result = TS.editor.undoRow(index, forward);
+	if (result.ok) {
+		updateStatus(`${forward ? 'Redid' : 'Undid'} line ${index + 1} on the ${result.side}`);
+		return;
+	}
+	updateStatus(`${forward ? 'Nothing to redo' : 'Nothing to undo'} on line ${index + 1}${result.reason === 'changed' ? ' — the row text changed' : ''}`);
+}
+
 function bindKeys() {
 	document.addEventListener('keydown', (event) => {
 		if (event.metaKey || (!event.ctrlKey && !event.altKey)) return;
+		if (event.ctrlKey && event.altKey && event.code === 'KeyZ') {
+			event.preventDefault();
+			if (!event.repeat) reportRowUndo(state.activeLine, event.shiftKey);
+			return;
+		}
 		const digit = /^Digit([123])$|^Numpad([123])$/.exec(event.code);
 		if (!digit) return;
 		event.preventDefault();
@@ -713,6 +729,50 @@ async function sendToLLM(kind) {
 function syncLlmVisibility(on) {
 	$('llmPanel').hidden = !on;
 	$('llmLogPanel').hidden = !on;
+	$('walkPanel').hidden = !on;
+}
+
+function renderWalkLog() {
+	$('walkLog').textContent = TS.agent.state.log.join('\n');
+}
+
+function syncWalkControls() {
+	const running = TS.agent.state.running;
+	$('btnWalkStart').hidden = running;
+	$('btnWalkStop').hidden = !running;
+	$('btnWalkRevert').hidden = running || !TS.agent.state.cursor?.stepOps?.length;
+}
+
+function bindWalk() {
+	TS.agent.state.onStatus = (text) => { walkNote = text; updateStatus(); syncWalkControls(); };
+	TS.agent.state.onStep = () => { renderWalkLog(); syncWalkControls(); TS.store.saveSoon(); };
+	TS.agent.state.onRejectRow = (index) => { highlightRow(index); $('llmLogPanel').open = true; renderLlmLogs(); };
+	$('walkPrompt').value = state.settings.agentPrompt || '';
+	$('walkPrompt').placeholder = TS.agent.DEFAULT_SYSTEM;
+	$('walkReject').value = state.settings.agentOnReject || 'stop';
+	$('walkEffort').value = state.settings.agentEffort || 'auto';
+	$('btnWalkStart').addEventListener('click', () => {
+		if (TS.agent.start(state.activeLine)) syncWalkControls();
+	});
+	$('btnWalkStop').addEventListener('click', () => TS.agent.stop());
+	$('btnWalkRevert').addEventListener('click', () => {
+		TS.agent.revertRun();
+		renderWalkLog();
+		updateStatus();
+	});
+	$('walkPrompt').addEventListener('input', (event) => {
+		state.settings.agentPrompt = event.target.value;
+		TS.store.saveSoon();
+	});
+	$('walkReject').addEventListener('change', (event) => {
+		state.settings.agentOnReject = event.target.value;
+		TS.store.save();
+	});
+	$('walkEffort').addEventListener('change', (event) => {
+		state.settings.agentEffort = event.target.value;
+		TS.store.save();
+	});
+	syncWalkControls();
 }
 
 function sendOrCopy(kind) {
@@ -758,6 +818,7 @@ function init() {
 	bindFileBar('left');
 	bindFileBar('right');
 	bindKeys();
+	bindWalk();
 	$('btnCopyLine').addEventListener('click', () => sendOrCopy('line'));
 	$('btnCopySentence').addEventListener('click', () => sendOrCopy('sentence'));
 	$('btnPaste').addEventListener('click', () => doPaste());

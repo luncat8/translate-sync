@@ -337,6 +337,10 @@ async function handleLlmChat(req, res) {
 		messages: Array.isArray(body?.messages) ? body.messages : [],
 		temperature: typeof body?.temperature === 'number' ? body.temperature : 0.2,
 	};
+	if (typeof body?.max_tokens === 'number') payload.max_tokens = body.max_tokens;
+	if (Array.isArray(body?.stop)) payload.stop = body.stop;
+	if (body?.reasoning_effort) payload.reasoning_effort = body.reasoning_effort;
+	if (body?.chat_template_kwargs && typeof body.chat_template_kwargs === 'object') payload.chat_template_kwargs = body.chat_template_kwargs;
 	try {
 		const result = await requestJson(target.href, { method: 'POST', body: payload, timeout: 120000 });
 		if (result.status < 200 || result.status >= 300)

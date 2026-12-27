@@ -1,0 +1,397 @@
+// owns: the line walk — window building, answer contract, applied ops, cursor and run state
+// edit for: walk policy, parsing, start/stop, prompt layout
+(function (root) {
+	const TS = (root.TS ||= {});
+
+	const CONSUMED_MAX = 2;
+	const REQUEST_TIMEOUT_MS = 45000;
+	const REPLACED_MAX = 4;
+	const PRODUCED_MAX = 4;
+
+	const DEFAULT_SYSTEM = [
+		'The left text is the updated source. The right text is the translation: it may already be good,',
+		'may be wrong, may be outdated, or may not exist. Your task is to update the translation and keep',
+		'the style. If a translation exists and is up to date, do not rephrase it without a reason; make',
+		'minimal changes. Prefer the approach that best fits the source style.',
+		'',
+		'Return only the count header and the two bodies. Every body line starts with a tab.',
+		'consumed: how many left source lines the answer reads (1 or 2)',
+		'replaced: how many current right lines the answer supersedes (0 to 4)',
+		'produced: how many right lines the answer writes (1 to 4)',
+		'supersedes: the exact current right lines, one tab-prefixed line each',
+		'right: the translated lines, one tab-prefixed line each',
+	].join('\n');
+
+	function systemPrompt() {
+		return String(TS.state?.settings?.agentPrompt || DEFAULT_SYSTEM).trim();
+	}
+
+	function runHeader() {
+		const s = TS.state;
+		return `left: ${s?.left?.path || '(unsaved)'}\nright: ${s?.right?.path || '(unsaved)'}`;
+	}
+
+	function buildWindow(left, right, leftIndex, rightIndex, links) {
+		const acceptedAbove = [];
+		for (let k = leftIndex - 1; k >= 0 && acceptedAbove.length < 3; k--) {
+			const pair = links?.pairAt?.(left[k], right[k]);
+			if (pair) acceptedAbove.push({ left: pair.left, right: pair.right });
+		}
+		return {
+			leftContext: leftIndex > 0 ? left[leftIndex - 1] : null,
+			leftSource: left.slice(leftIndex, leftIndex + CONSUMED_MAX),
+			rightContext: rightIndex > 0 ? right[rightIndex - 1] : null,
+			rightBlock: right.slice(rightIndex, rightIndex + REPLACED_MAX),
+			rightTail: rightIndex + REPLACED_MAX < right.length ? right[rightIndex + REPLACED_MAX] : null,
+			acceptedAbove,
+		};
+	}
+
+	function formatStep(view) {
+		const out = [
+			'[left context]', view.leftContext ?? '(none)',
+			'[left source]', ...view.leftSource,
+			'[right context]', view.rightContext ?? '(none)',
+			'[right current]', ...view.rightBlock,
+			'[right next]', view.rightTail ?? '(none)',
+		];
+		if (view.acceptedAbove.length) {
+			out.push('[accepted above]');
+			for (const pair of view.acceptedAbove) out.push(`left "${pair.left}" -> right "${pair.right}"`);
+		}
+		return out.join('\n');
+	}
+
+	function contentRange(lines) {
+		let start = 0;
+		let end = lines.length;
+		while (start < end && lines[start].trim() === '') start++;
+		while (end > start && lines[end - 1].trim() === '') end--;
+		if (start < end && /^\s*```/.test(lines[start])) {
+			start++;
+			let close = end - 1;
+			while (close >= start && !/^\s*```\s*$/.test(lines[close])) close--;
+			if (close >= start) end = close;
+		}
+		return { start, end };
+	}
+
+	// Everything before the first `consumed:` line is thinking or preamble and is ignored.
+	function parseAnswer(text) {
+		const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+		const { start, end } = contentRange(lines);
+		let first = -1;
+		for (let i = start; i < end; i++) if (/^\s*consumed\s*[:=]/.test(lines[i])) { first = i; break; }
+		const answer = { consumed: undefined, replaced: undefined, produced: undefined, supersedes: [], right: [] };
+		if (first < 0) return answer;
+		let mode = 'counts';
+		for (let i = first; i < end; i++) {
+			const line = lines[i];
+			let m;
+			if ((m = /^\s*consumed\s*[:=]\s*(\d+)/.exec(line))) { answer.consumed = Number(m[1]); continue; }
+			if ((m = /^\s*replaced\s*[:=]\s*(\d+)/.exec(line))) { answer.replaced = Number(m[1]); continue; }
+			if ((m = /^\s*produced\s*[:=]\s*(\d+)/.exec(line))) { answer.produced = Number(m[1]); continue; }
+			if (/^\s*supersedes\s*:\s*$/.test(line)) { mode = 'supersedes'; continue; }
+			if (/^\s*right\s*:\s*$/.test(line)) { mode = 'right'; continue; }
+			if (!line.startsWith('\t')) continue;
+			if (mode === 'supersedes') answer.supersedes.push(line.slice(1));
+			else if (mode === 'right') answer.right.push(line.slice(1));
+		}
+		return answer;
+	}
+
+	function sameLines(a, b) {
+		if (a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+		return true;
+	}
+
+	function validateAnswer(answer, env) {
+		const { left, right, leftIndex, rightIndex, links } = env;
+		const { consumed, replaced, produced } = answer;
+		if (!Number.isInteger(consumed) || consumed < 1 || consumed > CONSUMED_MAX) return { ok: false, reason: 'consumed count' };
+		if (!Number.isInteger(replaced) || replaced < 0 || replaced > REPLACED_MAX) return { ok: false, reason: 'replaced count' };
+		if (!Number.isInteger(produced) || produced < 1 || produced > PRODUCED_MAX) return { ok: false, reason: 'produced count' };
+		if (answer.supersedes.length !== replaced) return { ok: false, reason: 'supersedes lines' };
+		if (answer.right.length !== produced) return { ok: false, reason: 'produced lines' };
+		if (leftIndex + consumed > left.length) return { ok: false, reason: 'consumed past end' };
+		if (rightIndex + replaced > right.length) return { ok: false, reason: 'supersedes past end' };
+		for (let i = 0; i < replaced; i++) {
+			if (right[rightIndex + i] !== answer.supersedes[i]) return { ok: false, reason: 'supersedes mismatch' };
+		}
+		for (let i = 0; i < replaced; i++) {
+			const text = answer.supersedes[i];
+			if (links?.byRight?.has(text) && !answer.right.includes(text)) return { ok: false, reason: 'approved right superseded' };
+		}
+		for (let i = 0; i < consumed; i++) {
+			const text = left[leftIndex + i];
+			const accepted = links?.byLeft?.get(text);
+			if (!accepted || !accepted.size) continue;
+			let found = false;
+			for (const rightText of accepted.keys()) if (answer.right.includes(rightText)) { found = true; break; }
+			if (!found) return { ok: false, reason: 'contradicts accepted translation' };
+		}
+		const source = left[leftIndex] ?? '';
+		if (answer.right.every((line) => line.trim() === '') && source.trim() !== '') return { ok: false, reason: 'empty translation' };
+		return { ok: true, noop: replaced > 0 && sameLines(answer.right, answer.supersedes) };
+	}
+
+	function advance(cursor, answer) {
+		return {
+			leftIndex: cursor.leftIndex + (answer?.consumed ?? 0),
+			rightIndex: cursor.rightIndex + (answer?.produced ?? 0),
+		};
+	}
+
+	function maxTokensFor(view) {
+		const chars = view.leftSource.concat(view.rightBlock).reduce((sum, line) => sum + line.length, 0);
+		return Math.ceil(chars / 3) + 64;
+	}
+
+	function hashPrefix(messages) {
+		const text = JSON.stringify(messages.slice(0, 2));
+		let hash = 2166136261;
+		for (let i = 0; i < text.length; i++) {
+			hash ^= text.charCodeAt(i);
+			hash = Math.imul(hash, 16777619);
+		}
+		return (hash >>> 0).toString(16);
+	}
+
+	const run = {
+		running: false,
+		stopRequested: false,
+		cursor: null,
+		prefixHash: '',
+		log: [],
+		onStatus: null,
+		onStep: null,
+		onRejectRow: null,
+	};
+
+	function status(text) {
+		run.onStatus?.(text);
+	}
+
+	function logStep(text) {
+		run.log.unshift(text);
+		if (run.log.length > 200) run.log.pop();
+		TS.llm.addLog({ kind: `agent: ${text}` });
+		run.onStep?.(text);
+	}
+
+	function saveCursor(cursor) {
+		TS.store.saveAgentCursor?.(cursor.leftIndex, cursor.rightIndex);
+	}
+
+	async function loop() {
+		while (run.running && !run.stopRequested) {
+			if (!await stepOnce(false)) break;
+			status(progressLine());
+		}
+		finish('walk stopped');
+	}
+
+	function progressLine(reason) {
+		const c = run.cursor;
+		const seconds = c.startedAt ? (Date.now() - c.startedAt) / 1000 : 0;
+		const rate = seconds > 0 && c.done ? Math.round((c.done / seconds) * 60) : 0;
+		const remaining = Math.max(0, TS.state.left.lines.length - c.leftIndex);
+		const trailing = Math.max(0, TS.state.right.lines.length - c.rightIndex);
+		return [
+			`line ${c.leftIndex + 1}`,
+			`done ${c.done}`,
+			`skipped ${c.skipped}`,
+			`failed ${c.failed}`,
+			rate ? `${rate}/min` : '',
+			rate && remaining ? `~${Math.max(1, Math.ceil(remaining / rate))} min left` : '',
+			trailing ? `${trailing} untranslated trailing rows` : '',
+			reason,
+		].filter(Boolean).join(' · ');
+	}
+
+	function finish(reason) {
+		if (!run.running) return;
+		run.running = false;
+		run.stopRequested = false;
+		status(progressLine(reason));
+		logStep(`${reason} at line ${run.cursor.leftIndex + 1} (done ${run.cursor.done}, skipped ${run.cursor.skipped}, failed ${run.cursor.failed})`);
+	}
+
+	async function stepOnce(retried) {
+		const s = TS.state;
+		const c = run.cursor;
+		const L = s.left.lines;
+		const R = s.right.lines;
+		if (c.leftIndex >= L.length) {
+			finish('source exhausted');
+			return null;
+		}
+		const li = c.leftIndex;
+		const ri = c.rightIndex;
+		if (TS.links.pairAt(L[li], R[ri])) {
+			c.leftIndex += 1;
+			c.rightIndex += 1;
+			c.skipped += 1;
+			logStep(`line ${li + 1} linked`);
+			saveCursor(c);
+			return { kind: 'linked' };
+		}
+		if (!String(L[li]).trim()) {
+			c.leftIndex += 1;
+			c.skipped += 1;
+			logStep(`line ${li + 1} empty`);
+			saveCursor(c);
+			return { kind: 'empty' };
+		}
+		const view = buildWindow(L, R, li, ri, TS.links);
+		const messages = [
+			{ role: 'system', content: systemPrompt() },
+			{ role: 'user', content: runHeader() },
+			{ role: 'user', content: formatStep(view) },
+		];
+		const prefix = hashPrefix(messages);
+		if (run.prefixHash && run.prefixHash !== prefix) logStep('prompt prefix changed, server cache restarted');
+		run.prefixHash = prefix;
+		const maxTokens = maxTokensFor(view);
+		const effort = s.settings.agentEffort || 'auto';
+		const knobs = effort === 'auto'
+			? await TS.llm.thinkingKnobs(s.settings.llmServer, s.settings.llmModel)
+			: TS.llm.effortKnobs(effort);
+		let result;
+		try {
+			result = await TS.llm.chat({
+				baseUrl: s.settings.llmServer,
+				model: s.settings.llmModel,
+				messages,
+				maxTokens,
+				timeoutMs: REQUEST_TIMEOUT_MS,
+				...knobs,
+			});
+		} catch (error) {
+			return reject(`request failed: ${error.message}`, null, retried, error);
+		}
+		TS.llm.addLog({
+			kind: `agent line ${li + 1}`,
+			url: `${s.settings.llmServer}/chat/completions`,
+			model: s.settings.llmModel,
+			request: result.request,
+			response: result.response,
+		});
+		const answer = parseAnswer(result.text);
+		const check = validateAnswer(answer, { left: L, right: R, leftIndex: li, rightIndex: ri, links: TS.links });
+		if (!check.ok) return reject(check.reason, answer, retried);
+		if (check.noop) {
+			c.done += 1;
+			logStep(`line ${li + 1} noop (${answer.consumed}/${answer.replaced}/${answer.produced})`);
+			Object.assign(c, advance(c, answer));
+			saveCursor(c);
+			return { kind: 'noop', answer };
+		}
+		const op = TS.editor.spliceLines('right', ri, answer.replaced, answer.right, 'agent');
+		if (op) c.stepOps.push({ op, leftIndex: li, rightIndex: ri });
+		TS.editor.render();
+		TS.editor.onStateChange?.('right');
+		c.done += 1;
+		Object.assign(c, advance(c, answer));
+		saveCursor(c);
+		logStep(`line ${li + 1} -> ${ri + 1} (${answer.consumed}/${answer.replaced}/${answer.produced})`);
+		TS.editor.setActive(c.leftIndex, s.activeSide, { scroll: true });
+		return { kind: 'applied', answer };
+	}
+
+	async function reject(reason, answer, retried, error) {
+		const s = TS.state;
+		const c = run.cursor;
+		const policy = s.settings.agentOnReject || 'stop';
+		const li = c.leftIndex;
+		logStep(`line ${li + 1} rejected: ${reason}`);
+		run.onRejectRow?.(li);
+		if (error) TS.llm.addLog({ kind: `agent error line ${li + 1}`, error: error.message, request: error.request, response: error.response });
+		if (policy === 'retry' && !retried) return stepOnce(true);
+		if (policy !== 'skip') {
+			c.failed += 1;
+			finish(`stopped on line ${li + 1}: ${reason}`);
+			return null;
+		}
+		c.skipped += 1;
+		Object.assign(c, advance(c, { consumed: answer?.consumed || 1, produced: answer?.produced || 0 }));
+		saveCursor(c);
+		return { kind: 'skipped', reason };
+	}
+
+	function start(line) {
+		if (run.running) return false;
+		const s = TS.state;
+		if (!s.left.lines.length || !s.right.lines.length) {
+			status('Open both files before walking.');
+			return false;
+		}
+		const saved = TS.store.agentCursor();
+		let leftIndex = Number.isInteger(line) ? line : saved?.leftIndex ?? s.activeLine;
+		leftIndex = Math.max(0, Math.min(leftIndex, s.left.lines.length - 1));
+		// A remembered alignment survives inserts: reuse it only when the walk resumes on the same row.
+		const rightIndex = saved && saved.leftIndex === leftIndex
+			? Math.max(0, Math.min(saved.rightIndex, s.right.lines.length))
+			: leftIndex;
+		run.prefixHash = '';
+		run.cursor = { leftIndex, rightIndex, done: 0, skipped: 0, failed: 0, startedAt: Date.now(), stepOps: [] };
+		run.log = [];
+		run.running = true;
+		run.stopRequested = false;
+		status(`walk started at line ${leftIndex + 1}${rightIndex !== leftIndex ? ` -> row ${rightIndex + 1}` : ''}`);
+		logStep(`start at line ${leftIndex + 1}`);
+		void loop();
+		return true;
+	}
+
+	function stop() {
+		if (!run.running) return;
+		run.stopRequested = true;
+		status('stopping after the current request…');
+	}
+
+	function revertRun() {
+		const c = run.cursor;
+		if (!c?.stepOps?.length) return 0;
+		const buffers = { left: TS.state.left.lines, right: TS.state.right.lines };
+		let reverted = 0;
+		while (c.stepOps.length) {
+			const step = c.stepOps[c.stepOps.length - 1];
+			if (!TS.edits.revert(step.op, buffers).ok) break;
+			c.stepOps.pop();
+			reverted++;
+			c.leftIndex = step.leftIndex;
+			c.rightIndex = step.rightIndex;
+		}
+		TS.editor.invalidateAll();
+		TS.editor.render();
+		TS.editor.onStateChange?.('right');
+		TS.store.saveAgentCursor(c.leftIndex, c.rightIndex);
+		logStep(`reverted ${reverted} step${reverted === 1 ? '' : 's'}`);
+		return reverted;
+	}
+
+	TS.agent = {
+		CONSUMED_MAX,
+		REPLACED_MAX,
+		PRODUCED_MAX,
+		DEFAULT_SYSTEM,
+		state: run,
+		systemPrompt,
+		runHeader,
+		buildWindow,
+		formatStep,
+		parseAnswer,
+		validateAnswer,
+		advance,
+		maxTokensFor,
+		hashPrefix,
+		progressLine,
+		start,
+		stop,
+		revertRun,
+	};
+
+	if (typeof module !== 'undefined' && module.exports) module.exports = TS.agent;
+})(typeof window !== 'undefined' ? window : globalThis);

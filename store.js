@@ -19,8 +19,13 @@ TS.state = {
 		llmPrompt: '',
 		llmServer: '',
 		llmModel: '',
+		agentPrompt: '',
+		agentOnReject: 'stop',
+		agentEffort: 'auto',
+		reasoningProbe: {},
 	},
 	positions: {},
+	agentCursor: {},
 };
 
 let saveTimer = 0;
@@ -88,6 +93,7 @@ TS.store = {
 		if (data.settings) s.settings = { ...s.settings, ...data.settings };
 		if (data.lastCopy) s.lastCopy = data.lastCopy;
 		if (data.positions) s.positions = data.positions;
+		if (data.agentCursor && typeof data.agentCursor === 'object') s.agentCursor = data.agentCursor;
 		migrateLinks(data.translationMemory);
 		if (Number.isInteger(data.activeLine)) s.activeLine = data.activeLine;
 		if (data.activeSide === 'left' || data.activeSide === 'right') s.activeSide = data.activeSide;
@@ -99,6 +105,7 @@ TS.store = {
 			settings: s.settings,
 			lastCopy: s.lastCopy,
 			positions: s.positions,
+			agentCursor: s.agentCursor,
 			activeLine: s.activeLine,
 			activeSide: s.activeSide,
 			files: { left: { path: s.left.path }, right: { path: s.right.path } },
@@ -119,6 +126,18 @@ TS.store = {
 	},
 	positionFor(path) {
 		return TS.state.positions[path] || null;
+	},
+	agentCursorKey() {
+		return TS.links?.contextKey?.() || null;
+	},
+	saveAgentCursor(leftIndex, rightIndex) {
+		const key = this.agentCursorKey();
+		if (!key) return;
+		TS.state.agentCursor[key] = { leftIndex, rightIndex };
+	},
+	agentCursor() {
+		const key = this.agentCursorKey();
+		return key ? TS.state.agentCursor[key] || null : null;
 	},
 	linkMigrationError: null,
 	onLinkError: null,

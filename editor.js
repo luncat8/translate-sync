@@ -151,6 +151,18 @@ function createRow(index) {
 	const cellL = createCell(index, 'left');
 	const center = document.createElement('div');
 	center.className = 'center';
+	const btnUndo = document.createElement('button');
+	btnUndo.type = 'button';
+	btnUndo.className = 'cbtn';
+	btnUndo.dataset.undo = '';
+	btnUndo.title = 'Undo the last edit on this row (Ctrl+Alt+Z)';
+	btnUndo.textContent = '⟲';
+	const btnRedo = document.createElement('button');
+	btnRedo.type = 'button';
+	btnRedo.className = 'cbtn';
+	btnRedo.dataset.undo = 'redo';
+	btnRedo.title = 'Redo this row (Ctrl+Alt+Shift+Z)';
+	btnRedo.textContent = '⟳';
 	const btnToLeft = document.createElement('button');
 	btnToLeft.type = 'button';
 	btnToLeft.className = 'cbtn';
@@ -166,7 +178,7 @@ function createRow(index) {
 	const btnLink = document.createElement('button');
 	btnLink.type = 'button';
 	btnLink.className = 'linkBtn';
-	center.append(btnToLeft, btnLink, btnToRight);
+	center.append(btnUndo, btnToLeft, btnLink, btnToRight, btnRedo);
 	const cellR = createCell(index, 'right');
 	const gutterR = document.createElement('div');
 	gutterR.className = 'gno right';
@@ -178,6 +190,8 @@ function createRow(index) {
 	rowEl._cL = cellL;
 	rowEl._cR = cellR;
 	rowEl._link = btnLink;
+	rowEl._undo = btnUndo;
+	rowEl._redo = btnRedo;
 	return rowEl;
 }
 
@@ -344,6 +358,27 @@ function updateRow(rowEl, index) {
 		if (part.cell._sentKey !== sentKey) paintSentHi(part.cell, sentSpan, sentKey);
 	}
 	TS.links.paint(rowEl._link, index);
+	paintRowUndo(rowEl, index);
+}
+
+function rowBuffers() {
+	const s = curState();
+	return { left: s.left.lines, right: s.right.lines };
+}
+
+function paintRowUndo(rowEl, index) {
+	if (!TS.edits) return;
+	const buffers = rowBuffers();
+	const undoOp = TS.edits.findAt(index, false, buffers);
+	const redoOp = TS.edits.findAt(index, true, buffers);
+	rowEl._undo.hidden = !undoOp;
+	rowEl._redo.hidden = !redoOp;
+	const op = undoOp || redoOp;
+	if (!op) return;
+	const label = op.kind === 'agent' ? 'agent line' : op.kind === 'copy' ? 'copied line' : 'edited line';
+	const note = `this row's ${label} on the ${op.side}`;
+	rowEl._undo.title = `Undo ${note} (Ctrl+Alt+Z)`;
+	rowEl._redo.title = `Redo ${note} (Ctrl+Alt+Shift+Z)`;
 }
 
 function removeStaleRows(start, end) {
@@ -430,10 +465,21 @@ ed.setLines = (side, lines, opts = {}) => {
 };
 
 ed.spliceLines = (side, index, deleteCount, parts, kind = 'edit') => {
-	TS.edits.splice(curState()[side].lines, side, index, deleteCount, parts, kind);
+	const op = TS.edits.splice(curState()[side].lines, side, index, deleteCount, parts, kind);
 	ed.heights[side].splice(index, deleteCount, ...new Array(parts.length));
 	ed.prefixDirty = true;
 	ed.onLinesChange?.(side);
+	return op;
+};
+
+ed.undoRow = (index, forward) => {
+	const buffers = rowBuffers();
+	const result = forward ? TS.edits.redoAt(index, buffers) : TS.edits.undoAt(index, buffers);
+	if (!result.ok) return result;
+	ed.invalidateAll();
+	ed.render();
+	ed.onStateChange?.(result.side);
+	return result;
 };
 
 ed.setLineText = (side, index, text) => {
@@ -894,6 +940,13 @@ ed.init = (scrollEl) => {
 		if (event.target instanceof Element && event.target.closest('.gno')) event.preventDefault();
 	});
 	ed.innerEl.addEventListener('click', (event) => {
+		const undo = event.target.closest('[data-undo]');
+		if (undo) {
+			const row = undo.closest('.row');
+			ed.clearSelection?.();
+			ed.undoRow(Number(row.dataset.idx), undo.dataset.undo === 'redo');
+			return;
+		}
 		const btn = event.target.closest('.cbtn');
 		if (btn) {
 			const row = btn.closest('.row');

@@ -322,6 +322,9 @@ input[type="text"], select {
 	opacity: 1;
 	pointer-events: auto;
 }
+.center .cbtn[data-undo] {
+	color: #6d7787;
+}
 .center .linkBtn {
 	width: 22px;
 	height: 22px;
@@ -378,6 +381,29 @@ input[type="text"], select {
 	border-radius: 4px;
 	background: #fff;
 	resize: vertical;
+}
+#walkPanel {
+	background: #e9edf4;
+	border-bottom: 1px solid #bcc4d1;
+	padding: 6px 10px;
+}
+#walkPrompt {
+	width: 100%;
+	font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	padding: 4px 6px;
+	border: 1px solid #b9c0cb;
+	border-radius: 4px;
+	background: #fff;
+	resize: vertical;
+}
+#walkLog {
+	margin: 6px 0 0;
+	max-height: 140px;
+	overflow: auto;
+	font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+	white-space: pre-wrap;
+	background: #f8fafc;
+	padding: 4px 6px;
 }
 .row.changed {
 	background: #d9f7e3;
