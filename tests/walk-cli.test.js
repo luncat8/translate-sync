@@ -123,6 +123,30 @@ test('a rejected answer stops the replay, exiting non-zero with progress written
 	assert.equal(fs.readFileSync(paths['b.txt'], 'utf8'), 'Un\n...');
 });
 
+test('apply accepts a keep chunk that omits supersedes, and still requires the echo to change', async (t) => {
+	const answers = [
+		'consumed: 1\nreplaced: 1\nproduced: 1\nright:\n\tUn',
+		'---',
+		'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tDeux\nright:\n\tDeux !',
+		'---',
+		'consumed: 1\nreplaced: 1\nproduced: 1\nright:\n\tTrois',
+		'',
+	].join('\n');
+	const { paths } = fixture(t, { 'a.txt': 'One\nTwo\nThree', 'b.txt': 'Un\nDeux\nTrois', 'answers.txt': answers });
+	const result = await run(['apply', paths['a.txt'], paths['b.txt'], '--answers', paths['answers.txt'], '--accept-all', '--write']);
+	assert.equal(result.code, 0, result.stdout);
+	assert.match(result.stdout, /line 1 -> 1 keep \(1\/1\/1\)/);
+	assert.match(result.stdout, /line 2 -> 2 update \(1\/1\/1\)/);
+	assert.match(result.stdout, /line 3 -> 3 keep \(1\/1\/1\)/);
+	assert.equal(fs.readFileSync(paths['b.txt'], 'utf8'), 'Un\nDeux !\nTrois');
+
+	const bad = answers.replace('supersedes:\n\tDeux\n', '');
+	const fresh = fixture(t, { 'a.txt': 'One\nTwo\nThree', 'b.txt': 'Un\nDeux\nTrois', 'answers.txt': bad });
+	const rejected = await run(['apply', fresh.paths['a.txt'], fresh.paths['b.txt'], '--answers', fresh.paths['answers.txt']]);
+	assert.equal(rejected.code, 1);
+	assert.match(rejected.stdout, /line 2 rejected: supersedes lines/);
+});
+
 test('prune drops dead pairs only on --write and migrates legacy pairs into the companion', async (t) => {
 	const { root, paths } = fixture(t, {
 		'a.txt': 'One\nTwo',

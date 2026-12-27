@@ -5,14 +5,17 @@ const core = require('../core.js');
 
 test('buildPrompt reflects checkboxes and includes output format markers', () => {
 	const def = llm.buildPrompt({ fixSource: false, translate: true });
-	assert.match(def, /Keep left data unchanged/);
-	assert.match(def, /style and rhythm/);
+	assert.match(def, /First decide for left data whether it needs any change/);
+	assert.match(def, /omit the "## left data:" section entirely — never repeat unchanged left data/);
+	assert.match(def, /keeping style, rhythm and emphasis/);
 	assert.match(def, /## left data:/);
 	assert.match(def, /## right data:/);
 
 	const fix = llm.buildPrompt({ fixSource: true, translate: false });
-	assert.match(fix, /Minimal fix in left data/);
+	assert.match(fix, /make a minimal fix only if one is needed/);
 	assert.match(fix, /Keep right data unchanged/);
+	// a right-only reply parses with left null, meaning left stays as it was
+	assert.deepEqual(core.parseClipboard('## right data:\nx'), { left: null, right: 'x' });
 });
 
 test('buildUserMessage combines prompt with core clipboard format', () => {

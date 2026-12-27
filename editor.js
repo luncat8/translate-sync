@@ -122,13 +122,18 @@ function createCell(index, side) {
 	ta.wrap = curState().settings.wrap ? 'soft' : 'off';
 	const hi = document.createElement('div');
 	hi.className = 'sentHi';
-	cell.append(text, hi, ta);
+	const searchHi = document.createElement('div');
+	searchHi.className = 'searchHi';
+	cell.append(text, hi, searchHi, ta);
 	cell._text = text;
 	cell._break = lineBreak;
 	cell._ta = ta;
 	cell._hi = hi;
 	cell._hiBoxes = [];
 	cell._sentKey = '';
+	cell._searchHi = searchHi;
+	cell._searchBoxes = [];
+	cell._searchKey = '';
 	return cell;
 }
 
@@ -235,32 +240,47 @@ function paintCurrent(cell, text) {
 	cell._text.replaceChildren(document.createTextNode(text), cell._break);
 }
 
-// Sentence highlight boxes sit over the single text node (never inside it),
+// Highlight boxes sit over the single text node (never inside it),
 // so hit-testing and selection offsets keep mapping to the current line.
-function paintSentHi(cell, span, key) {
-	cell._sentKey = key;
-	const boxes = cell._hiBoxes;
+function paintHiBoxes(cell, overlay, boxes, spans) {
+	const node = cell._text.firstChild;
 	let used = 0;
-	if (span) {
-		const node = cell._text.firstChild;
+	if (node && spans?.length) {
 		const cellRect = cell.getBoundingClientRect();
 		const range = document.createRange();
-		range.setStart(node, span.start);
-		range.setEnd(node, span.end);
-		for (const rect of range.getClientRects()) {
-			if (!rect.width || !rect.height) continue;
-			const box = boxes[used] || (boxes[used] = document.createElement('div'));
-			box.className = 'sentHiBox';
-			box.style.left = `${rect.left - cellRect.left}px`;
-			box.style.top = `${rect.top - cellRect.top}px`;
-			box.style.width = `${rect.width}px`;
-			box.style.height = `${rect.height}px`;
-			if (!box.parentElement) cell._hi.append(box);
-			box.style.display = '';
-			used++;
+		for (const span of spans) {
+			const start = Math.max(0, Math.min(span.start, node.length));
+			const end = Math.max(start, Math.min(span.end, node.length));
+			if (end <= start) continue;
+			range.setStart(node, start);
+			range.setEnd(node, end);
+			for (const rect of range.getClientRects()) {
+				if (!rect.width || !rect.height) continue;
+				const box = boxes[used] || (boxes[used] = document.createElement('div'));
+				box.className = span.className;
+				box.style.left = `${rect.left - cellRect.left}px`;
+				box.style.top = `${rect.top - cellRect.top}px`;
+				box.style.width = `${rect.width}px`;
+				box.style.height = `${rect.height}px`;
+				if (!box.parentElement) overlay.append(box);
+				box.style.display = '';
+				used++;
+			}
 		}
 	}
 	for (let i = used; i < boxes.length; i++) boxes[i].style.display = 'none';
+}
+
+function paintSentHi(cell, span, key) {
+	cell._sentKey = key;
+	paintHiBoxes(cell, cell._hi, cell._hiBoxes, span ? [{ ...span, className: 'sentHiBox' }] : []);
+}
+
+// Search spans come from a snapshot taken before any edit, so they are clamped to the
+// current text inside paintHiBoxes rather than trusted against the node length.
+function paintSearchHi(cell, spans, key) {
+	cell._searchKey = key;
+	paintHiBoxes(cell, cell._searchHi, cell._searchBoxes, spans);
 }
 
 function sentenceHiSpan(side, index, text, s) {
@@ -356,6 +376,10 @@ function updateRow(rowEl, index) {
 		const sentSpan = showingPreview ? null : sentenceHiSpan(part.side, index, text, s);
 		const sentKey = sentSpan ? JSON.stringify([part.side, sentSpan.start, sentSpan.end, text, s.settings.wrap, textWidth(), part.cell._text.scrollLeft]) : '';
 		if (part.cell._sentKey !== sentKey) paintSentHi(part.cell, sentSpan, sentKey);
+		const searchSpans = showingPreview ? [] : (TS.search?.matchesAt?.(part.side, index) || [])
+			.map((m) => ({ start: m.start, end: m.end, className: m.current ? 'searchHiBox current' : 'searchHiBox' }));
+		const searchKey = searchSpans.length ? JSON.stringify([part.side, index, searchSpans.map((m) => [m.start, m.end, m.className]), text, s.settings.wrap, textWidth(), part.cell._text.scrollLeft]) : '';
+		if (part.cell._searchKey !== searchKey) paintSearchHi(part.cell, searchSpans, searchKey);
 	}
 	TS.links.paint(rowEl._link, index);
 	paintRowUndo(rowEl, index);

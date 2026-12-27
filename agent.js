@@ -13,9 +13,10 @@
 	const DEFAULT_SYSTEM = [
 		'The left text is the updated source. The right text is the translation: it may already be good,',
 		'may be wrong, may be outdated, may be partial, or may not exist. Your task is to update the',
-		'translation and keep the style. If a translation exists and is up to date, do not rephrase it',
-		'without a reason; make minimal changes. Prefer the approach that best fits the source style',
-		'and preserve inline markup and tags exactly (such as <br/>, <span>, <aside>).',
+		'translation keeping style, rhythm and emphasis: preserve the source voice, sentence rhythm,',
+		'emphasis and punctuation, and preserve inline markup and tags exactly (such as <br/>, <span>, <aside>).',
+		'If a translation exists and is up to date, do not rephrase it without a reason; make minimal changes.',
+		'Prefer the approach that best fits the source style.',
 		'',
 		'Each message gives read-only context before and after the active rows:',
 		'- Only consume 1 or 2 lines from the start of [left source].',
@@ -24,8 +25,8 @@
 		'  [right next non-empty] are read-only context to detect insertions, gaps, and alignment.',
 		'- [accepted above] shows approved translations for terminology and style.',
 		'',
-		'Decide the case first by comparing [left source] + [left next non-empty] with',
-		'[right current] + [right next non-empty]:',
+		'Decide first whether the right side needs any change at all, by comparing [left source] +',
+		'[left next non-empty] with [right current] + [right next non-empty], then act:',
 		'1. Empty current right row: translate in place (replaced: 1 echoing the tab-only blank line,',
 		'   never insert above it).',
 		'2. Insertion / missing translation (gap): if a later line in [left source] or',
@@ -33,9 +34,12 @@
 		'   and do NOT overwrite [right current]. Insert with replaced: 0 (write the translation, or a',
 		'   tab-only blank line when the consumed left line is empty).',
 		'3. Outdated, partial, or still-untranslated right row for this source: update it with minimal',
-		'   changes, keeping any already-accurate translated part and tags.',
-		'4. Valid existing right row: keep it unchanged (echo it in both supersedes and right) or',
-		'   apply only a minimal fix.',
+		'   changes, keeping any already-accurate translated part and tags. Echo the superseded lines',
+		'   exactly in supersedes:, then write the changed lines under right:',
+		'4. Valid existing right row that needs no change: keep it. Omit the supersedes block entirely',
+		'   and write only the translation under right: — the same right lines, written once, because',
+		'   unchanged text must not be repeated. If it needs even a minimal fix, echo it in supersedes:',
+		'   and write the changed lines under right:',
 		'5. Mismatch: if [right current] does not belong to [left source] at all — very different',
 		'   content, an unexplained extra row, or an empty left row over a non-empty right row not',
 		'   explained by an insertion ahead — answer only `mismatch: <short reason>` and write nothing',
@@ -46,7 +50,8 @@
 		'consumed: how many lines from the start of [left source] this answer reads (1 or 2)',
 		'replaced: how many lines from the start of [right current] this answer supersedes (0 to 4)',
 		'produced: how many right lines this answer writes (1 to 4)',
-		'supersedes: the exact superseded [right current] lines, one tab-prefixed line each (omit when replaced is 0)',
+		'supersedes: the exact superseded [right current] lines, one tab-prefixed line each (omit when replaced is 0,',
+		'  and omit when keeping the current lines unchanged — then right: alone writes them)',
 		'right: the resulting right lines, one tab-prefixed line each',
 	].join('\n');
 
@@ -190,15 +195,19 @@
 		if (!Number.isInteger(consumed) || consumed < 1 || consumed > CONSUMED_MAX) return { ok: false, reason: 'consumed count' };
 		if (!Number.isInteger(replaced) || replaced < 0 || replaced > REPLACED_MAX) return { ok: false, reason: 'replaced count' };
 		if (!Number.isInteger(produced) || produced < 1 || produced > PRODUCED_MAX) return { ok: false, reason: 'produced count' };
-		if (answer.supersedes.length !== replaced) return { ok: false, reason: 'supersedes lines' };
 		if (answer.right.length !== produced) return { ok: false, reason: 'produced lines' };
 		if (leftIndex + consumed > left.length) return { ok: false, reason: 'consumed past end' };
 		if (rightIndex + replaced > right.length) return { ok: false, reason: 'supersedes past end' };
+		// An omitted echo is the keep answer: it may only repeat the current rows unchanged,
+		// so a change still cannot delete a row the model did not quote in supersedes:
+		const current = right.slice(rightIndex, rightIndex + replaced);
+		const echoed = replaced === 0 || answer.supersedes.length > 0;
+		if (!echoed && !sameLines(answer.right, current)) return { ok: false, reason: 'supersedes lines' };
+		const supersedes = echoed ? answer.supersedes : current;
+		if (supersedes.length !== replaced) return { ok: false, reason: 'supersedes lines' };
+		if (!sameLines(supersedes, current)) return { ok: false, reason: 'supersedes mismatch' };
 		for (let i = 0; i < replaced; i++) {
-			if (right[rightIndex + i] !== answer.supersedes[i]) return { ok: false, reason: 'supersedes mismatch' };
-		}
-		for (let i = 0; i < replaced; i++) {
-			const text = answer.supersedes[i];
+			const text = supersedes[i];
 			if (links?.byRight?.has(text) && !answer.right.includes(text)) return { ok: false, reason: 'approved right superseded' };
 		}
 		for (let i = 0; i < consumed; i++) {
@@ -211,7 +220,7 @@
 		}
 		const hasSource = left.slice(leftIndex, leftIndex + consumed).some((line) => String(line ?? '').trim() !== '');
 		if (answer.right.every((line) => line.trim() === '') && hasSource) return { ok: false, reason: 'empty translation' };
-		return { ok: true, noop: replaced > 0 && sameLines(answer.right, answer.supersedes) };
+		return { ok: true, noop: replaced > 0 && sameLines(answer.right, supersedes) };
 	}
 
 	function advance(cursor, answer) {

@@ -103,14 +103,16 @@ function applyPasteText(text) {
 	}
 	const parsed = core.parseClipboard(text);
 	if (!parsed) {
-		setStatus('Clipboard is not in "## left data: / ## right data:" format — nothing changed.');
+		setStatus('Clipboard is not in "## right data:" format (the "## left data:" section may be omitted when left is unchanged) — nothing changed.');
 		return false;
 	}
-	const sl = core.pasteSplice(state.left.lines, state.lastCopy, parsed.left);
+	if (parsed.left !== null) {
+		const sl = core.pasteSplice(state.left.lines, state.lastCopy, parsed.left);
+		TS.editor.spliceLines('left', sl.index, sl.deleteCount, sl.parts);
+		state.left.dirty = true;
+	}
 	const sr = core.pasteSplice(state.right.lines, state.lastCopy, parsed.right);
-	TS.editor.spliceLines('left', sl.index, sl.deleteCount, sl.parts);
 	TS.editor.spliceLines('right', sr.index, sr.deleteCount, sr.parts);
-	state.left.dirty = true;
 	state.right.dirty = true;
 	TS.editor.setActive(state.lastCopy.line, state.activeSide, { caret: state.caret[state.activeSide], scroll: true });
 	TS.store.saveSoon();
@@ -356,6 +358,7 @@ function init() {
 	TS.history.init({ setStatus, updateStatus });
 	TS.guiTest.init({ setStatus, sideText, copyOnly, applyPasteText });
 	TS.llmUI.init({ setStatus, updateStatus, copyOnly, applyPasteText });
+	TS.search.init();
 	TS.editor.onActiveChange = () => { TS.store.rememberPosition('left'); TS.store.rememberPosition('right'); TS.store.saveSoon(); updateStatus(); TS.history.updateNav(); };
 	TS.editor.onStateChange = (side) => {
 		state[side].dirty = true;

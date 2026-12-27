@@ -15,6 +15,7 @@
 	<button type="button" id="btnCopySentence" title="Copy selected sentence from both sides (Ctrl+2 / Alt+2)">Copy sentence</button>
 	<button type="button" id="btnPaste" title="Paste clipboard back to the copied position (Ctrl+3 / Alt+3)">Paste to place</button>
 	<button type="button" id="btnNextGap" title="Jump to the next row whose translation is missing or still a copy (Ctrl+G)">Next gap</button>
+	<button type="button" id="btnSearch" title="Search the active panel — the left or right panel last interacted with (Ctrl+F)">Find</button>
 	<button type="button" id="btnTest" title="Fill both panes with 600 generated lines and run the in-app checks">GUI test</button>
 	<label><input type="checkbox" id="chkDiscrete" checked> Discrete scroll by lines</label>
 	<label><input type="checkbox" id="chkWrap" checked> Wrap long lines</label>
@@ -97,6 +98,14 @@
 	<textarea id="walkPrompt" rows="5" spellcheck="false" aria-label="Agent instructions"></textarea>
 	<pre id="walkLog"></pre>
 </section>
+<section id="searchBar" hidden aria-label="Search active panel">
+	<span id="searchSide">Left panel</span>
+	<input id="searchInput" type="text" spellcheck="false" placeholder="Search this panel" aria-label="Search text in active panel">
+	<span id="searchCount"></span>
+	<button type="button" id="btnSearchPrev" title="Previous match (Shift+Enter)">‹ Prev</button>
+	<button type="button" id="btnSearchNext" title="Next match (Enter)">Next ›</button>
+	<button type="button" id="btnSearchClose" title="Close search (Esc)">×</button>
+</section>
 <main id="scroll"></main>
 <details id="llmLogPanel" hidden>
 	<summary>LLM log <button type="button" id="btnClearLlmLog">Clear</button></summary>
@@ -124,6 +133,7 @@
 <script src="editor.js"></script>
 <script src="history.js"></script>
 <script src="selection.js"></script>
+<script src="search.js"></script>
 <script src="llm.js"></script>
 <script src="agent.js"></script>
 <script src="gui-test.js"></script>

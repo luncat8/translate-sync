@@ -152,6 +152,19 @@ test('a broken answer stops the run and changes nothing', async () => {
 	assert.ok(logHas(/rejected: consumed count · I think the translation is fine/));
 });
 
+test('a keep answer writes nothing, advances, and links the unchanged row', async () => {
+	const keep = (n) => `consumed: 1\nreplaced: 1\nproduced: 1\nright:\n\tr${n}`;
+	const h = harness((index) => [keep(1), re(2), keep(3)][index]);
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running), 'walk did not finish');
+	assert.equal(h.calls.length, 3);
+	assert.deepEqual(h.splices.map((s) => [s.side, s.index, s.deleteCount, s.parts]), [['right', 1, 1, ['R2']]]);
+	assert.deepEqual(h.right, ['r1', 'R2', 'r3']);
+	assert.equal(agent.state.cursor.done, 3);
+	assert.ok(logHas(/line 1 keep \(1\/1\/1\).*linked/));
+	assert.ok(globalThis.TS.links.pairAt('a1', 'r1'), 'the kept row was not linked');
+});
+
 test('reject policy skip moves past the line and keeps walking', async () => {
 	const h = harness((index) => (index === 0 ? 'nonsense' : re(1)), {
 		left: ['a1', 'a2'],

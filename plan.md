@@ -8,3 +8,4 @@
 | [0.5](0.5-link-string-level.md) | accepted-translation links by string pair, remote-pair picker | implemented |
 | [0.6](0.6-agent-line-walk.md) | agent line walk: line-by-line translate/update with a cursor, approvals as anchors, per-line undo | implemented |
 | [0.7](0.7-link-companion.md) | link companion beside the translation file, prune-on-save, legacy migration, headless walk CLI | implemented |
+| [0.9](0.9-search-and-walk-keep.md) | in-panel Ctrl+F search of the last-interacted panel; walk/one-shot answers that omit unchanged text | implemented |

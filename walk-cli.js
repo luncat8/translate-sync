@@ -144,6 +144,9 @@ function dump(sourceArg, targetArg, sourceAbs, targetAbs, left, right, context) 
 	out.push('[answers file]', [
 		'Write one answer chunk per walked row, chunks separated by a line containing only ---.',
 		'Rows already accepted as a pair, and rows blank on both sides, need no chunk: they are skipped.',
+		'First decide per row whether the right side needs any change. To keep a row unchanged, omit',
+		'the supersedes block entirely and write only the translation under right: (the same lines, once).',
+		'To change a row, echo the exact current right lines in supersedes: first, then the new lines.',
 		`Apply with: node walk-cli.js apply ${sourceArg} ${targetArg} --answers <file> --write --accept-all`,
 	].join('\n'));
 	return out.join('\n');

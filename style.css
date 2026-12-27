@@ -405,6 +405,50 @@ input[type="text"], select {
 	background: #f8fafc;
 	padding: 4px 6px;
 }
+#searchBar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	background: #fff7cc;
+	border-bottom: 1px solid #bcc4d1;
+}
+#searchBar[hidden] {
+	display: none;
+}
+#searchSide {
+	font-weight: 600;
+	font-size: 12px;
+	white-space: nowrap;
+}
+#searchInput {
+	flex: 0 1 320px;
+}
+#searchCount {
+	min-width: 56px;
+	text-align: center;
+	font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+}
+#searchCount.noMatch {
+	color: #b91c1c;
+	font-weight: 700;
+}
+.searchHi {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.searchHiBox {
+	position: absolute;
+	background: rgba(253, 224, 71, .55);
+	box-shadow: inset 0 0 0 1px rgba(202, 138, 4, .55);
+	border-radius: 2px;
+}
+.searchHiBox.current {
+	background: rgba(249, 115, 22, .5);
+	box-shadow: inset 0 0 0 1px #c2410c;
+}
 .row.changed {
 	background: #d9f7e3;
 	transition: background-color 1.2s ease;

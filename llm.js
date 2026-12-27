@@ -18,19 +18,23 @@
 	function buildPrompt(opts) {
 		const fixSource = Boolean(opts?.fixSource);
 		const translate = opts?.translate !== false;
-		const rules = [];
-		if (fixSource) rules.push('- Minimal fix in left data only (typos, punctuation marks). Keep meaning unchanged.');
-		else rules.push('- Keep left data unchanged.');
-		if (translate) rules.push('- Translate or update right data from left data, keeping style and rhythm.');
-		else rules.push('- Keep right data unchanged unless needed for alignment.');
-		rules.push('- Return only the two sections below, with no extra commentary or markdown fences.');
+		const rules = [
+			'- First decide for left data whether it needs any change at all.',
+			fixSource
+				? '- Left data: make a minimal fix only if one is needed (typos, punctuation marks), keeping meaning unchanged. If no fix is needed, omit the "## left data:" section entirely — never repeat unchanged left data.'
+				: '- Left data never changes here: omit the "## left data:" section entirely — never repeat unchanged left data.',
+			translate
+				? '- Translate or update right data from left data, keeping style, rhythm and emphasis.'
+				: '- Keep right data unchanged unless needed for alignment.',
+			'- Return only the sections below that apply, with no extra commentary or markdown fences.',
+		];
 		return [
 			'Task:',
 			...rules,
 			'',
 			'Output format:',
 			'## left data:',
-			'<left text>',
+			'<left text — only when left data changed; omit this whole section when it did not>',
 			'## right data:',
 			'<right text>',
 		].join('\n');

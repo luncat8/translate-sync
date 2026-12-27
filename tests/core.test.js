@@ -58,6 +58,9 @@ test('clipboard format/parse round-trips, order enforced', () => {
 	assert.deepEqual(core.parseClipboard(core.formatClipboard('a\nb', '')), { left: 'a\nb', right: '' });
 	assert.equal(core.parseClipboard('222\nc'), null);
 	assert.equal(core.parseClipboard('## right data:\nc\n## left data:\n222'), null);
+	// a reply that changed only the right side omits left instead of repeating it unchanged
+	assert.deepEqual(core.parseClipboard('## right data:\nc'), { left: null, right: 'c' });
+	assert.deepEqual(core.parseClipboard('## right data:\nc\nd'), { left: null, right: 'c\nd' });
 });
 
 test('draft example: sentence paste with empty left side', () => {
@@ -307,6 +310,20 @@ test('next untranslated row skips done rows, blanks and untouched copies', () =>
 	// a letterless row copied across is finished work, but a missing copy still counts
 	assert.equal(core.nextUntranslatedRow(['<br/>', 'One'], ['<br/>', 'Uno'], 0), null);
 	assert.equal(core.nextUntranslatedRow(['<br/>', 'One'], ['', 'Uno'], 0), 0);
+});
+
+test('text matches are case-insensitive, ordered and offset into the original lines', () => {
+	const lines = ['Fox fox FOX', 'no hit', 'a foX here'];
+	assert.deepEqual(core.textMatches(lines, 'fox'), [
+		{ line: 0, start: 0, end: 3 },
+		{ line: 0, start: 4, end: 7 },
+		{ line: 0, start: 8, end: 11 },
+		{ line: 2, start: 2, end: 5 },
+	]);
+	assert.deepEqual(core.textMatches(lines, ''), []);
+	assert.deepEqual(core.textMatches(lines, 'absent'), []);
+	// regex metacharacters in the query are plain text, not a pattern
+	assert.deepEqual(core.textMatches(['a.b axb'], 'a.b'), [{ line: 0, start: 0, end: 3 }]);
 });
 
 test('a pasted path from a renamed checkout still trims to the root', () => {

@@ -176,6 +176,27 @@ test('an answer that rewrites nothing is reported as a noop', () => {
 	assert.equal(check.noop, true);
 });
 
+test('a keep answer omits supersedes and writes only the unchanged translation', () => {
+	const answer = agent.parseAnswer('consumed: 1\nreplaced: 2\nproduced: 2\nright:\n\tr2\n\tr3');
+	assert.deepEqual(answer.supersedes, []);
+	assert.deepEqual(answer.right, ['r2', 'r3']);
+	assert.deepEqual(agent.validateAnswer(answer, env()), { ok: true, noop: true });
+	assert.equal(agent.caseLabel(answer, true), 'keep');
+});
+
+test('changing a row without quoting it in supersedes is refused', () => {
+	const answer = agent.parseAnswer('consumed: 1\nreplaced: 1\nproduced: 1\nright:\n\tchanged');
+	assert.equal(agent.validateAnswer(answer, env()).reason, 'supersedes lines');
+	const dropped = agent.parseAnswer('consumed: 1\nreplaced: 2\nproduced: 1\nright:\n\tr2');
+	assert.equal(agent.validateAnswer(dropped, env()).reason, 'supersedes lines');
+});
+
+test('keeping a blank row over a non-empty source is still an empty translation', () => {
+	const answer = { consumed: 1, replaced: 1, produced: 1, supersedes: [], right: [''] };
+	const check = agent.validateAnswer(answer, env({ left: ['a2'], right: [''], leftIndex: 0, rightIndex: 0 }));
+	assert.equal(check.reason, 'empty translation');
+});
+
 test('advance moves both cursors by the answered counts', () => {
 	assert.deepEqual(agent.advance({ leftIndex: 1, rightIndex: 1 }, { consumed: 2, produced: 1 }), { leftIndex: 3, rightIndex: 2 });
 	assert.deepEqual(agent.advance({ leftIndex: 1, rightIndex: 1 }, {}), { leftIndex: 1, rightIndex: 1 });
@@ -183,7 +204,7 @@ test('advance moves both cursors by the answered counts', () => {
 
 test('the system prompt states direction, minimal changes and the answer contract', () => {
 	const text = agent.DEFAULT_SYSTEM;
-	for (const phrase of ['left text is the updated source', 'may not exist', 'minimal changes', 'consumed:', 'replaced:', 'produced:', 'supersedes:', 'right:']) {
+	for (const phrase of ['left text is the updated source', 'may not exist', 'minimal changes', 'keeping style, rhythm and emphasis', 'Decide first whether the right side needs any change', 'write only the translation', 'consumed:', 'replaced:', 'produced:', 'supersedes:', 'right:']) {
 		assert.ok(text.includes(phrase), `missing "${phrase}"`);
 	}
 });

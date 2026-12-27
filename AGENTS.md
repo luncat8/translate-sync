@@ -43,15 +43,16 @@ getObj().data().action()
 main.js — owns boot/wiring, file bars, clipboard actions, status line, key bindings. edit for toolbar buttons, open/save flow with pasted paths, next-gap jump, keyboard shortcuts.
 llm-ui.js — owns the LLM panel and the walk panel controls. edit for server picker, prompt field, log rendering, walk buttons and policy selects.
 gui-test.js — owns the GUI test fixture and the in-app browser checks. edit for test text and new checks.
-core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation, pasted-path cleanup, untranslated-row search.
+core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation, pasted-path cleanup, untranslated-row search, text matching.
 store.js — owns shared state, localStorage settings, file-API client and link migration. edit for settings schema, saved positions, link and project requests.
-editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, scroll-to-top restore, center-copy buttons, row undo buttons, history markers.
+editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, scroll-to-top restore, center-copy buttons, row undo buttons, history markers, search highlight painting.
 links.js — owns accepted-translation string pairs, derived inert/linked/failed state, severity, remote-pair picker. edit for link button states, severity colours, picker candidates, link lifetime.
 link-file.js — owns Node-only link companion naming, legacy sidecar path, pruning/migration and plain-text pair format. edit for path identity, validation and serialization.
 project-file.js — owns Node-only project companion naming, snapshot validation, cursor merge and its JSON format. edit for what a project save carries.
 project.js — owns the browser project file: its two buttons, the snapshot it writes, what a load restores. edit for snapshot fields, restore order, Ctrl+S.
 walk-cli.js — owns the headless dump/apply/prune line walk for scripted agents (Node only). edit for CLI flags, the answers-file contract, resume hint, in-place writes and the project refresh.
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
+search.js — owns in-panel search: the Ctrl+F bar, last-interacted panel choice and next/prev match jumps. edit for search keys, match navigation, count display.
 llm.js — owns LLM client, prompt/response formatting and request log. edit for server list, probe/chat calls and prompt templates.
 agent.js — owns the line walk: window building, answer contract, applied ops, accepted-pair linking, cursor and run state. edit for walk policy, parsing, start/stop.
 edits.js — owns the line-edit op log behind per-line undo/redo. edit for op recording, coalescing, position validation, revert/redo.

@@ -172,7 +172,7 @@
 			const cleaned = TS.llm.stripCodeFence(result.text);
 			if (!ui.applyPasteText(cleaned)) {
 				$('llmLogPanel').open = true;
-				ui.setStatus('LLM reply was not in "## left data: / ## right data:" format — see LLM log.');
+				ui.setStatus('LLM reply was not in "## right data:" format (with "## left data:" only when left changed) — see LLM log.');
 				return;
 			}
 			TS.editor.flashRow(state.lastCopy.line);

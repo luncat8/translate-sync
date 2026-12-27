@@ -133,17 +133,19 @@ TS.core = {
 	formatClipboard(left, right) {
 		return `## left data:\n${left}\n## right data:\n${right}`;
 	},
+	// A missing left section (left: null) means "left unchanged": unchanged text is not
+	// repeated back, so a reply may carry only the right section it actually changed.
 	parseClipboard(text) {
 		if (typeof text !== 'string') return null;
 		const normalized = text.replace(/\r\n?/g, '\n');
 		const body = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized;
 		const lines = body.split('\n');
-		const li = lines.indexOf('## left data:');
-		if (li < 0) return null;
-		const ri = lines.indexOf('## right data:', li + 1);
+		const ri = lines.indexOf('## right data:');
 		if (ri < 0) return null;
+		const li = lines.indexOf('## left data:');
+		if (li > ri) return null;
 		return {
-			left: lines.slice(li + 1, ri).join('\n'),
+			left: li >= 0 ? lines.slice(li + 1, ri).join('\n') : null,
 			right: lines.slice(ri + 1).join('\n'),
 		};
 	},
@@ -303,6 +305,23 @@ TS.core = {
 		for (let i = Math.max(0, from | 0); i < leftLines.length; i++) if (gap(i)) return i;
 		for (let i = 0; i < Math.min(leftLines.length, from | 0); i++) if (gap(i)) return i;
 		return null;
+	},
+	// Case-insensitive occurrences in reading order; offsets index the original lines,
+	// so a regex (not a lowered copy, whose length can drift) does the matching.
+	textMatches(lines, query) {
+		const needle = String(query ?? '');
+		if (!needle) return [];
+		const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+		const out = [];
+		for (let line = 0; line < lines.length; line++) {
+			pattern.lastIndex = 0;
+			let match;
+			while ((match = pattern.exec(String(lines[line] ?? '')))) {
+				out.push({ line, start: match.index, end: match.index + match[0].length });
+				if (!match[0].length) pattern.lastIndex++;
+			}
+		}
+		return out;
 	},
 	nextChangeRow(rows, active, dir) {
 		if (!rows?.length) return null;
