@@ -55,7 +55,7 @@ git.js — owns Node-only Git subprocesses, bounded repository discovery and rev
 history.js — owns browser Git history controls, per-session cache and diff recomputation. edit for revision selectors, change navigation, diff inspector and save/commit wiring.
 style.css — owns all presentation. edit for layout and row/gutter/center styling.
 run.py — owns cross-platform double-click launcher. edit for Node discovery, startup, browser opening and process cleanup.
-tests/ — node --test pure-logic and LLM proxy tests.
+tests/ — node --test pure-logic, walk, edits and LLM proxy tests; dom-walk.test.js additionally loads the real page in jsdom and skips itself unless `npm i --no-save jsdom` was run.
 experiments/ — node measurement scripts.
 - new code goes to its owner, never appended "because the file is already there". no owner exists -> new file + header + map entry.
 - Keep files under ~600 lines where practical. Go beyond that only with a reason

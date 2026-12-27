@@ -120,6 +120,7 @@ test('a broken answer stops the run and changes nothing', async () => {
 	assert.deepEqual(h.right, ['r1', 'r2', 'r3']);
 	assert.equal(agent.state.cursor.failed, 1);
 	assert.ok(logHas(/stopped on line 1/));
+	assert.ok(logHas(/rejected: consumed count · I think the translation is fine/));
 });
 
 test('reject policy skip moves past the line and keeps walking', async () => {

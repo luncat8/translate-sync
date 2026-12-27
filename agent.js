@@ -76,6 +76,11 @@
 		return { start, end };
 	}
 
+	function excerpt(text) {
+		const flat = String(text).replace(/\s+/g, ' ').trim();
+		return flat.length > 90 ? `${flat.slice(0, 90)}…` : flat;
+	}
+
 	// Everything before the first `consumed:` line is thinking or preamble and is ignored.
 	function parseAnswer(text) {
 		const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
@@ -258,6 +263,7 @@
 		const knobs = effort === 'auto'
 			? await TS.llm.thinkingKnobs(s.settings.llmServer, s.settings.llmModel)
 			: TS.llm.effortKnobs(effort);
+		const started = Date.now();
 		let result;
 		try {
 			result = await TS.llm.chat({
@@ -278,12 +284,13 @@
 			request: result.request,
 			response: result.response,
 		});
+		const elapsed = Date.now() - started;
 		const answer = parseAnswer(result.text);
 		const check = validateAnswer(answer, { left: L, right: R, leftIndex: li, rightIndex: ri, links: TS.links });
-		if (!check.ok) return reject(check.reason, answer, retried);
+		if (!check.ok) return reject(check.reason, answer, retried, null, result.text);
 		if (check.noop) {
 			c.done += 1;
-			logStep(`line ${li + 1} noop (${answer.consumed}/${answer.replaced}/${answer.produced})`);
+			logStep(`line ${li + 1} noop (${answer.consumed}/${answer.replaced}/${answer.produced}) ${elapsed} ms`);
 			Object.assign(c, advance(c, answer));
 			saveCursor(c);
 			return { kind: 'noop', answer };
@@ -295,17 +302,17 @@
 		c.done += 1;
 		Object.assign(c, advance(c, answer));
 		saveCursor(c);
-		logStep(`line ${li + 1} -> ${ri + 1} (${answer.consumed}/${answer.replaced}/${answer.produced})`);
+		logStep(`line ${li + 1} -> ${ri + 1} (${answer.consumed}/${answer.replaced}/${answer.produced}) ${elapsed} ms`);
 		TS.editor.setActive(c.leftIndex, s.activeSide, { scroll: true });
 		return { kind: 'applied', answer };
 	}
 
-	async function reject(reason, answer, retried, error) {
+	async function reject(reason, answer, retried, error, raw) {
 		const s = TS.state;
 		const c = run.cursor;
 		const policy = s.settings.agentOnReject || 'stop';
 		const li = c.leftIndex;
-		logStep(`line ${li + 1} rejected: ${reason}`);
+		logStep(`line ${li + 1} rejected: ${reason}${raw ? ` · ${excerpt(raw)}` : ''}`);
 		run.onRejectRow?.(li);
 		if (error) TS.llm.addLog({ kind: `agent error line ${li + 1}`, error: error.message, request: error.request, response: error.response });
 		if (policy === 'retry' && !retried) return stepOnce(true);
