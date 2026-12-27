@@ -276,14 +276,38 @@ test('two blank rows step past without a request', async () => {
 	assert.deepEqual(h.right, ['R1', '', 'R3']);
 });
 
-test('an empty source row over a filled target row halts for the user', async () => {
-	const h = harness((index) => re(index + 1), { left: ['a1', '', 'a3'], right: ['r1', 'r2', 'r3'] });
+test('an empty source row over a filled target row goes to the LLM and halts on mismatch', async () => {
+	const h = harness(
+		(index) => (index === 0 ? re(1) : 'mismatch: no source text, target row is not empty'),
+		{ left: ['a1', '', 'a3', 'a4'], right: ['r1', 'r2', 'r3'] },
+	);
 	agent.start(0);
 	assert.ok(await waitFor(() => !agent.state.running));
-	assert.equal(h.calls.length, 1, 'a request was made past the alignment break');
+	assert.equal(h.calls.length, 2);
+	const step2 = h.calls[1].messages[2].content;
+	assert.match(step2, /\[left source\]\n\t\n\ta3/);
+	assert.match(step2, /\[left next non-empty\]\na4/);
 	assert.deepEqual(h.right, ['R1', 'r2', 'r3']);
 	assert.equal(agent.state.cursor.halted, 1);
-	assert.ok(logHas(/line 2 halted: no source text, target row is not empty/));
+	assert.ok(logHas(/line 2 halted: the model says the rows do not match: no source text, target row is not empty/));
+});
+
+test('an empty source row before an inserted line inserts a blank row and continues', async () => {
+	const h = harness(
+		(index) => [
+			re(1),
+			'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\t',
+			'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tNEW',
+			'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\t<br/>\nright:\n\t<br/>',
+		][index],
+		{ left: ['a1', '', 'new', '<br/>'], right: ['r1', '<br/>'] },
+	);
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 4);
+	assert.deepEqual(h.right, ['R1', '', 'NEW', '<br/>']);
+	assert.equal(agent.state.cursor.halted, 0);
+	assert.equal(agent.state.cursor.done, 4);
 });
 
 test('an empty source row with no target row left simply advances', async () => {

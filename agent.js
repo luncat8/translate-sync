@@ -7,25 +7,47 @@
 	const REQUEST_TIMEOUT_MS = 45000;
 	const REPLACED_MAX = 4;
 	const PRODUCED_MAX = 4;
+	const CONTEXT_BEFORE = 2;
+	const CONTEXT_AFTER = 3;
 
 	const DEFAULT_SYSTEM = [
 		'The left text is the updated source. The right text is the translation: it may already be good,',
-		'may be wrong, may be outdated, or may not exist. Your task is to update the translation and keep',
-		'the style. If a translation exists and is up to date, do not rephrase it without a reason; make',
-		'minimal changes. Prefer the approach that best fits the source style.',
+		'may be wrong, may be outdated, may be partial, or may not exist. Your task is to update the',
+		'translation and keep the style. If a translation exists and is up to date, do not rephrase it',
+		'without a reason; make minimal changes. Prefer the approach that best fits the source style',
+		'and preserve inline markup and tags exactly (such as <br/>, <span>, <aside>).',
 		'',
-		'Return only the count header and the two bodies. Every body line starts with a tab.',
-		'consumed: how many left source lines the answer reads (1 or 2)',
-		'replaced: how many current right lines the answer supersedes (0 to 4)',
-		'produced: how many right lines the answer writes (1 to 4)',
-		'supersedes: the exact current right lines, one tab-prefixed line each',
-		'right: the translated lines, one tab-prefixed line each',
+		'Each message gives read-only context before and after the active rows:',
+		'- Only consume 1 or 2 lines from the start of [left source].',
+		'- Only supersede 0 to 4 lines from the start of [right current].',
+		'- [left previous non-empty], [left next non-empty], [right previous non-empty], and',
+		'  [right next non-empty] are read-only context to detect insertions, gaps, and alignment.',
+		'- [accepted above] shows approved translations for terminology and style.',
 		'',
-		'Decide the case first: an empty right row is translated in place (replaced: 1 echoing',
-		'the blank line, never an insert above it); an outdated right row is updated with the',
-		'minimal change; an approved row that still fits is kept as it is.',
-		'If the right rows do not belong to this source text at all, answer only',
-		'`mismatch: <short reason>` and write nothing else.',
+		'Decide the case first by comparing [left source] + [left next non-empty] with',
+		'[right current] + [right next non-empty]:',
+		'1. Empty current right row: translate in place (replaced: 1 echoing the tab-only blank line,',
+		'   never insert above it).',
+		'2. Insertion / missing translation (gap): if a later line in [left source] or',
+		'   [left next non-empty] already matches the start of [right current], do NOT report mismatch',
+		'   and do NOT overwrite [right current]. Insert with replaced: 0 (write the translation, or a',
+		'   tab-only blank line when the consumed left line is empty).',
+		'3. Outdated, partial, or still-untranslated right row for this source: update it with minimal',
+		'   changes, keeping any already-accurate translated part and tags.',
+		'4. Valid existing right row: keep it unchanged (echo it in both supersedes and right) or',
+		'   apply only a minimal fix.',
+		'5. Mismatch: if [right current] does not belong to [left source] at all — very different',
+		'   content, an unexplained extra row, or an empty left row over a non-empty right row not',
+		'   explained by an insertion ahead — answer only `mismatch: <short reason>` and write nothing',
+		'   else. Never delete or overwrite unrelated text.',
+		'',
+		'Return only the count header and the bodies (no commentary, no markdown fences).',
+		'Every body line starts with a tab; an empty line is a single tab character.',
+		'consumed: how many lines from the start of [left source] this answer reads (1 or 2)',
+		'replaced: how many lines from the start of [right current] this answer supersedes (0 to 4)',
+		'produced: how many right lines this answer writes (1 to 4)',
+		'supersedes: the exact superseded [right current] lines, one tab-prefixed line each (omit when replaced is 0)',
+		'right: the resulting right lines, one tab-prefixed line each',
 	].join('\n');
 
 	function systemPrompt() {
@@ -37,35 +59,56 @@
 		return `left: ${s?.left?.path || '(unsaved)'}\nright: ${s?.right?.path || '(unsaved)'}`;
 	}
 
+	function prevNonEmpty(lines, beforeIndex, limit) {
+		const out = [];
+		for (let k = beforeIndex - 1; k >= 0 && out.length < limit; k--) {
+			if (lines[k].trim() !== '') out.push(lines[k]);
+		}
+		return out.reverse();
+	}
+
+	function nextNonEmpty(lines, fromIndex, limit) {
+		const out = [];
+		for (let k = fromIndex; k < lines.length && out.length < limit; k++) {
+			if (lines[k].trim() !== '') out.push(lines[k]);
+		}
+		return out;
+	}
+
 	function buildWindow(left, right, leftIndex, rightIndex, links) {
 		const acceptedAbove = [];
 		for (let k = leftIndex - 1; k >= 0 && acceptedAbove.length < 3; k--) {
 			const pair = links?.pairAt?.(left[k], right[k]);
 			if (pair) acceptedAbove.push({ left: pair.left, right: pair.right });
 		}
+		const leftSource = left.slice(leftIndex, leftIndex + CONSUMED_MAX);
+		const rightBlock = right.slice(rightIndex, rightIndex + REPLACED_MAX);
 		return {
-			leftContext: leftIndex > 0 ? left[leftIndex - 1] : null,
-			leftSource: left.slice(leftIndex, leftIndex + CONSUMED_MAX),
-			rightContext: rightIndex > 0 ? right[rightIndex - 1] : null,
-			rightBlock: right.slice(rightIndex, rightIndex + REPLACED_MAX),
-			rightTail: rightIndex + REPLACED_MAX < right.length ? right[rightIndex + REPLACED_MAX] : null,
+			leftContext: prevNonEmpty(left, leftIndex, CONTEXT_BEFORE),
+			leftSource,
+			leftNext: nextNonEmpty(left, leftIndex + leftSource.length, CONTEXT_AFTER),
+			rightContext: prevNonEmpty(right, rightIndex, CONTEXT_BEFORE),
+			rightBlock,
+			rightNext: nextNonEmpty(right, rightIndex + rightBlock.length, CONTEXT_AFTER),
 			acceptedAbove,
 		};
 	}
 
-	function labelled(text) {
-		return text === null ? '(none)' : text === '' ? '(empty)' : text;
+	function formatLines(lines, tabPrefix) {
+		if (!lines.length) return ['(none)'];
+		return lines.map((text) => tabPrefix ? `\t${text}` : text);
 	}
 
 	// Data rows carry the same leading tab the answer must use, so a blank row reads as a
 	// row of text instead of spacing around a label.
 	function formatStep(view) {
 		const out = [
-			'[left context]', labelled(view.leftContext),
-			'[left source]', ...view.leftSource.map((text) => `\t${text}`),
-			'[right context]', labelled(view.rightContext),
-			'[right current]', ...view.rightBlock.map((text) => `\t${text}`),
-			'[right next]', labelled(view.rightTail),
+			'[left previous non-empty]', ...formatLines(view.leftContext, false),
+			'[left source]', ...formatLines(view.leftSource, true),
+			'[left next non-empty]', ...formatLines(view.leftNext, false),
+			'[right previous non-empty]', ...formatLines(view.rightContext, false),
+			'[right current]', ...formatLines(view.rightBlock, true),
+			'[right next non-empty]', ...formatLines(view.rightNext, false),
 		];
 		if (view.acceptedAbove.length) {
 			out.push('[accepted above]');
@@ -74,11 +117,16 @@
 		return out.join('\n');
 	}
 
+	// Keep tab-prefixed lines so a trailing tab-only empty body row survives trimming.
+	function isBlankLine(line) {
+		return !line.startsWith('\t') && line.trim() === '';
+	}
+
 	function contentRange(lines) {
 		let start = 0;
 		let end = lines.length;
-		while (start < end && lines[start].trim() === '') start++;
-		while (end > start && lines[end - 1].trim() === '') end--;
+		while (start < end && isBlankLine(lines[start])) start++;
+		while (end > start && isBlankLine(lines[end - 1])) end--;
 		if (start < end && /^\s*```/.test(lines[start])) {
 			start++;
 			let close = end - 1;
@@ -109,7 +157,7 @@
 			if ((m = /^\s*consumed\s*[:=]\s*(\d+)/.exec(line))) { answer.consumed = Number(m[1]); continue; }
 			if ((m = /^\s*replaced\s*[:=]\s*(\d+)/.exec(line))) { answer.replaced = Number(m[1]); continue; }
 			if ((m = /^\s*produced\s*[:=]\s*(\d+)/.exec(line))) { answer.produced = Number(m[1]); continue; }
-			if ((m = /^\s*mismatch\s*[:=]\s*(.*)$/.exec(line))) { answer.mismatch = m[1].trim(); continue; }
+			if ((m = /^\s*mismatch\s*[:=]\s*(.*)$/.exec(line))) { answer.mismatch = m[1].trim() || 'mismatch'; continue; }
 			if (/^\s*supersedes\s*:\s*$/.test(line)) { mode = 'supersedes'; continue; }
 			if (/^\s*right\s*:\s*$/.test(line)) { mode = 'right'; continue; }
 			if (!line.startsWith('\t')) continue;
@@ -161,8 +209,8 @@
 			for (const rightText of accepted.keys()) if (answer.right.includes(rightText)) { found = true; break; }
 			if (!found) return { ok: false, reason: 'contradicts accepted translation' };
 		}
-		const source = left[leftIndex] ?? '';
-		if (answer.right.every((line) => line.trim() === '') && source.trim() !== '') return { ok: false, reason: 'empty translation' };
+		const hasSource = left.slice(leftIndex, leftIndex + consumed).some((line) => String(line ?? '').trim() !== '');
+		if (answer.right.every((line) => line.trim() === '') && hasSource) return { ok: false, reason: 'empty translation' };
 		return { ok: true, noop: replaced > 0 && sameLines(answer.right, answer.supersedes) };
 	}
 
@@ -175,7 +223,8 @@
 
 	function maxTokensFor(view) {
 		const chars = view.leftSource.concat(view.rightBlock).reduce((sum, line) => sum + line.length, 0);
-		return Math.ceil(chars / 3) + 64;
+		// Non-Latin scripts tokenize closer to 2 chars/token; room covers supersedes echo + translation.
+		return Math.ceil(chars / 2) + 96;
 	}
 
 	function hashPrefix(messages) {
@@ -336,17 +385,13 @@
 			saveCursor(c);
 			return { kind: 'linked' };
 		}
-		if (!String(L[li]).trim()) {
-			const targetMissing = ri >= R.length;
-			if (targetMissing || !String(R[ri]).trim()) {
-				c.leftIndex += 1;
-				if (!targetMissing) c.rightIndex += 1;
-				c.skipped += 1;
-				logStep(`line ${li + 1} blank`);
-				saveCursor(c);
-				return { kind: 'blank' };
-			}
-			return halt(li, 'no source text, target row is not empty');
+		if (!String(L[li]).trim() && (ri >= R.length || !String(R[ri]).trim())) {
+			c.leftIndex += 1;
+			if (ri < R.length) c.rightIndex += 1;
+			c.skipped += 1;
+			logStep(`line ${li + 1} blank`);
+			saveCursor(c);
+			return { kind: 'blank' };
 		}
 		const view = buildWindow(L, R, li, ri, TS.links);
 		const messages = [
@@ -387,7 +432,10 @@
 		const answer = parseAnswer(result.text);
 		const check = validateAnswer(answer, { left: L, right: R, leftIndex: li, rightIndex: ri, links: TS.links });
 		if (!check.ok) return reject(check.reason, answer, retried, null, result.text);
-		if (check.mismatch) return halt(li, `the model says the rows do not match: ${answer.mismatch}`);
+		if (check.mismatch) {
+			const where = ri === li ? '' : ` (target row ${ri + 1})`;
+			return halt(li, `the model says the rows do not match: ${answer.mismatch}${where}`);
+		}
 		const counts = `${answer.consumed}/${answer.replaced}/${answer.produced}`;
 		if (check.noop) {
 			c.done += 1;
@@ -509,6 +557,8 @@
 		CONSUMED_MAX,
 		REPLACED_MAX,
 		PRODUCED_MAX,
+		CONTEXT_BEFORE,
+		CONTEXT_AFTER,
 		DEFAULT_SYSTEM,
 		state: run,
 		systemPrompt,

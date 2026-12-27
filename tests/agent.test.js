@@ -27,19 +27,33 @@ function env(overrides = {}) {
 	return { left: LEFT, right: RIGHT, leftIndex: 1, rightIndex: 1, links: links([]), ...overrides };
 }
 
-test('buildWindow pushes one row of context on each side and caps the block', () => {
+test('buildWindow carries non-empty context before and after both sides and caps the block', () => {
 	const view = agent.buildWindow(LEFT, RIGHT, 1, 1, links([]));
-	assert.equal(view.leftContext, 'a1');
+	assert.deepEqual(view.leftContext, ['a1']);
 	assert.deepEqual(view.leftSource, ['a2', 'a3']);
-	assert.equal(view.rightContext, 'r1');
+	assert.deepEqual(view.leftNext, ['a4']);
+	assert.deepEqual(view.rightContext, ['r1']);
 	assert.deepEqual(view.rightBlock, ['r2', 'r3', 'r4', 'r5']);
-	assert.equal(view.rightTail, 'r6');
+	assert.deepEqual(view.rightNext, ['r6', 'r7']);
 	const first = agent.buildWindow(LEFT, RIGHT, 0, 0, links([]));
-	assert.equal(first.leftContext, null);
-	assert.equal(first.rightContext, null);
+	assert.deepEqual(first.leftContext, []);
+	assert.deepEqual(first.rightContext, []);
 	const tail = agent.buildWindow(LEFT, RIGHT, 3, RIGHT.length - 1, links([]));
+	assert.deepEqual(tail.leftNext, []);
 	assert.deepEqual(tail.rightBlock, ['r7']);
-	assert.equal(tail.rightTail, null);
+	assert.deepEqual(tail.rightNext, []);
+});
+
+test('buildWindow skips empty lines when gathering previous and next non-empty context', () => {
+	const left = ['intro', '', '', 'new line', '<br/>', 'p1', '', 'p2', 'p3', 'p4'];
+	const right = ['intro-tr', '<br/>', 'p1-tr', '', 'p2-tr', 'p3-tr', 'p4-tr', 'p5-tr'];
+	const view = agent.buildWindow(left, right, 1, 1, links([]));
+	assert.deepEqual(view.leftContext, ['intro']);
+	assert.deepEqual(view.leftSource, ['', '']);
+	assert.deepEqual(view.leftNext, ['new line', '<br/>', 'p1']);
+	assert.deepEqual(view.rightContext, ['intro-tr']);
+	assert.deepEqual(view.rightBlock, ['<br/>', 'p1-tr', '', 'p2-tr']);
+	assert.deepEqual(view.rightNext, ['p3-tr', 'p4-tr', 'p5-tr']);
 });
 
 test('buildWindow carries at most three accepted pairs from the same rows above', () => {
@@ -56,11 +70,16 @@ test('buildWindow carries at most three accepted pairs from the same rows above'
 test('formatStep labels every block so the model can tell context from payload', () => {
 	const view = agent.buildWindow(LEFT, RIGHT, 1, 1, links([['a1', 'r1']]));
 	const step = agent.formatStep(view);
-	for (const label of ['[left context]', '[left source]', '[right context]', '[right current]', '[right next]', '[accepted above]']) {
+	for (const label of [
+		'[left previous non-empty]', '[left source]', '[left next non-empty]',
+		'[right previous non-empty]', '[right current]', '[right next non-empty]',
+		'[accepted above]',
+	]) {
 		assert.ok(step.includes(label), `missing ${label}`);
 	}
 	assert.match(step, /left "a1" -> right "r1"/);
-	assert.ok(step.indexOf('[left context]') < step.indexOf('[left source]'));
+	assert.ok(step.indexOf('[left previous non-empty]') < step.indexOf('[left source]'));
+	assert.ok(step.indexOf('[left source]') < step.indexOf('[left next non-empty]'));
 });
 
 test('data rows keep the tab prefix of the answer contract and blanks read as rows', () => {
@@ -68,10 +87,11 @@ test('data rows keep the tab prefix of the answer contract and blanks read as ro
 	const step = agent.formatStep(view);
 	assert.ok(step.includes('\n\ta2\n'), JSON.stringify(step));
 	assert.ok(step.includes('\n\t\n'), 'an empty right row lost its tab marker');
-	assert.ok(step.includes('[left context]\na1'));
+	assert.ok(step.includes('[left previous non-empty]\na1'));
 	const edges = agent.formatStep(agent.buildWindow(['a1'], ['r1'], 0, 0, links([])));
-	assert.match(edges, /\[left context\]\n\(none\)/);
-	assert.match(edges, /\[right next\]\n\(none\)/);
+	assert.match(edges, /\[left previous non-empty\]\n\(none\)/);
+	assert.match(edges, /\[left next non-empty\]\n\(none\)/);
+	assert.match(edges, /\[right next non-empty\]\n\(none\)/);
 });
 
 test('parseAnswer drops prose, fences and blank lines before the contract', () => {
@@ -188,6 +208,24 @@ test('a mismatch answer carries no counts and writes nothing', () => {
 	assert.equal(answer.consumed, undefined);
 	const check = agent.validateAnswer(answer, env());
 	assert.deepEqual(check, { ok: true, mismatch: true });
+	const bare = agent.parseAnswer('mismatch:');
+	assert.equal(bare.mismatch, 'mismatch');
+	assert.deepEqual(agent.validateAnswer(bare, env()), { ok: true, mismatch: true });
+});
+
+test('parseAnswer preserves a trailing tab-only empty row under right:', () => {
+	const raw = 'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\t';
+	const answer = agent.parseAnswer(raw);
+	assert.deepEqual(answer.right, ['']);
+	const check = agent.validateAnswer(answer, env({ left: [''], right: ['<br/>'], leftIndex: 0, rightIndex: 0 }));
+	assert.deepEqual(check, { ok: true, noop: false });
+	const fenced = agent.parseAnswer(`\`\`\`\n${raw}\n\`\`\``);
+	assert.deepEqual(fenced.right, ['']);
+});
+
+test('an empty translation is rejected when any consumed source row is non-empty', () => {
+	const answer = { consumed: 2, replaced: 0, produced: 1, supersedes: [], right: [''] };
+	assert.equal(agent.validateAnswer(answer, env({ left: ['', 'text'], leftIndex: 0 })).reason, 'empty translation');
 });
 
 test('caseLabel names what the counts decided', () => {
