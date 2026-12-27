@@ -1,8 +1,17 @@
 // owns: pure text logic shared by browser and Node tests
-// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change ratio
+// edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change ratio, pasted-path cleanup, untranslated-row search
 const TS = (typeof window !== 'undefined' ? window : globalThis).TS ||= {};
 
 const PATH_QUOTES = [['"', '"'], ['“', '”'], ['«', '»'], ["'", "'"], ['‘', '’'], ['`', '`']];
+
+// A checkout changes name on the way (translate-sync-main from an archive, a folder
+// inside a branch-named clone), so a name carrying the root's plus a suffix still
+// points at the same tree.
+function isRootName(part, rootName) {
+	const a = String(part).toLowerCase();
+	const b = String(rootName).toLowerCase();
+	return a === b || a.startsWith(`${b}-`) || b.startsWith(`${a}-`);
+}
 
 function attachRemoved(result, lines, currentEnd, currentLength) {
 	if (!lines.length) return;
@@ -82,7 +91,7 @@ TS.core = {
 		if (rootName) {
 			const parts = text.split('/');
 			for (let i = 0; i < parts.length - 1; i++)
-				if (parts[i].toLowerCase() === rootName.toLowerCase()) keep(parts.slice(i + 1).join('/'));
+				if (isRootName(parts[i], rootName)) keep(parts.slice(i + 1).join('/'));
 		}
 		return out;
 	},

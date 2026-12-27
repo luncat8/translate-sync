@@ -308,3 +308,12 @@ test('next untranslated row skips done rows, blanks and untouched copies', () =>
 	assert.equal(core.nextUntranslatedRow(['<br/>', 'One'], ['<br/>', 'Uno'], 0), null);
 	assert.equal(core.nextUntranslatedRow(['<br/>', 'One'], ['', 'Uno'], 0), 0);
 });
+
+test('a pasted path from a renamed checkout still trims to the root', () => {
+	const root = '/home/ida/text/translate-sync';
+	// an archive unzips as <repo>-main, a second clone may sit under <repo>-<branch>
+	assert.deepEqual(core.relPathCandidates('C:/Text/translate-sync-main/draft/example1/source.txt', root), ['draft/example1/source.txt']);
+	assert.deepEqual(core.relPathCandidates('/srv/translate-sync/draft/example1/source.txt', '/srv/translate-sync-0.8'), ['draft/example1/source.txt']);
+	// an unrelated folder name yields nothing, so no stray tree is written inside the root
+	assert.deepEqual(core.relPathCandidates('/srv/other-tool/draft/example1/source.txt', root), []);
+});
