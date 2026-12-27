@@ -2,6 +2,8 @@
 // edit for: sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change ratio
 const TS = (typeof window !== 'undefined' ? window : globalThis).TS ||= {};
 
+const PATH_QUOTES = [['"', '"'], ['“', '”'], ['«', '»'], ["'", "'"], ['‘', '’'], ['`', '`']];
+
 function attachRemoved(result, lines, currentEnd, currentLength) {
 	if (!lines.length) return;
 	const attach = currentLength ? Math.min(currentEnd, currentLength - 1) : 0;
@@ -39,6 +41,50 @@ TS.core = {
 	},
 	joinText(lines) {
 		return lines.join('\n');
+	},
+	// Only wrappers and separators are removed, so a pasted Windows, POSIX, UNC or
+	// file:// path becomes one readable form and the caller still knows it was absolute.
+	cleanPath(value) {
+		let text = String(value ?? '').trim();
+		for (const [open, close] of PATH_QUOTES) {
+			if (text.length > 1 && text.startsWith(open) && text.endsWith(close)) {
+				text = text.slice(1, -1).trim();
+				break;
+			}
+		}
+		text = text.replace(/^file:\/\/(?:localhost)?/i, '');
+		try { text = decodeURIComponent(text); } catch { /* a stray % stays as typed */ }
+		const unc = /^\/\/[^/]+\//.test(text.replace(/\\/g, '/'));
+		text = text.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+		if (unc) text = `/${text}`;
+		while (text.startsWith('./')) text = text.slice(2);
+		text = text.replace(/\/+$/, '');
+		return { text, absolute: text.startsWith('/') || /^[A-Za-z]:(\/|$)/.test(text) };
+	},
+	// Root-relative guesses for a pasted path, best first: the value itself when it was
+	// already relative, then the same value trimmed of the server root — matched
+	// case-insensitively, and also by the root's last folder name so the same tree
+	// copied to another machine or drive still resolves. An absolute path outside the
+	// root yields no candidate rather than a directory nobody asked for.
+	relPathCandidates(raw, root) {
+		const { text, absolute } = TS.core.cleanPath(raw);
+		const rootDir = TS.core.cleanPath(root).text.replace(/\/+$/, '');
+		const rootName = rootDir.split('/').filter(Boolean).pop() || '';
+		const lower = text.toLowerCase();
+		const out = [];
+		const keep = (rel) => {
+			const value = rel.replace(/^\/+|\/+$/g, '');
+			if (value && !out.includes(value)) out.push(value);
+		};
+		if (!absolute) keep(text);
+		if (rootDir && (rootDir === '/' ? lower.startsWith('/') : lower.startsWith(`${rootDir.toLowerCase()}/`)))
+			keep(text.slice(rootDir === '/' ? 1 : rootDir.length + 1));
+		if (rootName) {
+			const parts = text.split('/');
+			for (let i = 0; i < parts.length - 1; i++)
+				if (parts[i].toLowerCase() === rootName.toLowerCase()) keep(parts.slice(i + 1).join('/'));
+		}
+		return out;
 	},
 	expandTabs(line, tabSize = 8) {
 		let out = '';
@@ -232,6 +278,22 @@ TS.core = {
 		if (aHunk < n || bHunk < m)
 			applyDiffHunk(aMiddle, bMiddle, aHunk, n, bHunk, m, prefix, b.length, result);
 		return finishDiff(result);
+	},
+	// A row still needing work: the source has text and the translation is missing, blank,
+	// or an untouched copy of it. Blank source rows are never a gap. Once tags are
+	// stripped a row with no letters left (an ellipsis, a bare <br/>) legitimately comes
+	// out identical, so copying it across is finished work.
+	nextUntranslatedRow(leftLines, rightLines, from = 0) {
+		const gap = (index) => {
+			const source = String(leftLines[index] ?? '');
+			if (!source.trim()) return false;
+			const target = rightLines[index];
+			if (target === undefined || !String(target).trim()) return true;
+			return String(target).trim() === source.trim() && /\p{L}/u.test(source.replace(/<[^>]*>/g, ''));
+		};
+		for (let i = Math.max(0, from | 0); i < leftLines.length; i++) if (gap(i)) return i;
+		for (let i = 0; i < Math.min(leftLines.length, from | 0); i++) if (gap(i)) return i;
+		return null;
 	},
 	nextChangeRow(rows, active, dir) {
 		if (!rows?.length) return null;

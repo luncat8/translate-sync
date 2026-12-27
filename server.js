@@ -5,11 +5,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { GitService } = require('./git.js');
 const linkFile = require('./link-file.js');
+const projectFile = require('./project-file.js');
+
+globalThis.TS ||= {};
+require('./core.js');
+const core = globalThis.TS.core;
 
 const ROOT = process.env.TS_ROOT ? path.resolve(process.env.TS_ROOT) : __dirname;
 const MAX_BODY = 21 * 1024 * 1024;
 const MAX_FILE = 20 * 1024 * 1024;
-const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'links.js', 'edits.js', 'editor.js', 'history.js', 'selection.js', 'llm.js', 'agent.js', 'gui-test.js', 'llm-ui.js', 'main.js']);
+const STATIC_FILES = new Set(['index.html', 'style.css', 'core.js', 'store.js', 'links.js', 'edits.js', 'editor.js', 'history.js', 'selection.js', 'llm.js', 'agent.js', 'gui-test.js', 'llm-ui.js', 'project.js', 'main.js']);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const SKIP_DIRS = new Set(['.git', 'node_modules', linkFile.LINK_DIR]);
 const gitService = new GitService(ROOT, writeAtomic);
@@ -43,6 +48,61 @@ function relOf(abs) {
 	return path.relative(ROOT, abs).split(path.sep).join('/');
 }
 
+// A pasted path may be absolute, quoted and full of backslashes (see core.relPathCandidates),
+// so several root-relative readings exist for one input: the first one the predicate
+// accepts is the file the user meant.
+function resolveInput(raw, accept) {
+	for (const rel of core.relPathCandidates(raw, ROOT)) {
+		const abs = resolveInRoot(rel);
+		if (!abs || abs === ROOT || !accept(abs)) continue;
+		return { rel: relOf(abs), abs };
+	}
+	return null;
+}
+
+function isFile(abs) {
+	try { return fs.statSync(abs).isFile(); } catch { return false; }
+}
+
+function isDirectory(abs) {
+	try { return fs.statSync(abs).isDirectory(); } catch { return false; }
+}
+
+// A save may create its file, so a missing path is fine while its folder is real.
+function isWritablePath(abs) {
+	try { return !fs.statSync(abs).isDirectory(); } catch { return isDirectory(path.dirname(abs)); }
+}
+
+function resolveWriteTarget(raw) {
+	const candidates = core.relPathCandidates(raw, ROOT).map((rel) => resolveInRoot(rel)).filter((abs) => abs && abs !== ROOT);
+	if (!candidates.length) return null;
+	const abs = candidates.find(isWritablePath) || candidates[0];
+	return { rel: relOf(abs), abs };
+}
+
+function outsideRootError(raw) {
+	return core.relPathCandidates(raw, ROOT).length
+		? { status: 404, error: 'file not found' }
+		: { status: 403, error: 'path is outside the root' };
+}
+
+// The project save is always the companion spelling: an input naming the source gets
+// ".sync" appended, and one naming the companion is taken as is, so a write can never
+// land on the source file itself.
+function projectTarget(raw) {
+	for (const rel of core.relPathCandidates(raw, ROOT)) {
+		const name = projectFile.isProjectPath(rel) ? rel : projectFile.projectPath(rel);
+		const abs = resolveInRoot(name);
+		if (abs && abs !== ROOT) return { rel: relOf(abs), abs };
+	}
+	return null;
+}
+
+function rejectPath(res, raw) {
+	const { status, error } = outsideRootError(raw);
+	return sendJson(res, status, { error });
+}
+
 function readBody(req) {
 	return new Promise((resolve, reject) => {
 		const chunks = [];
@@ -62,12 +122,12 @@ function readBody(req) {
 }
 
 async function handleList(res, url) {
-	const abs = resolveInRoot(url.searchParams.get('dir') || '');
-	if (!abs) return sendJson(res, 403, { error: 'path is outside the root' });
-	let stat;
-	try { stat = await fs.promises.stat(abs); } catch { return sendJson(res, 404, { error: 'directory not found' }); }
-	if (!stat.isDirectory()) return sendJson(res, 400, { error: 'not a directory' });
-	const dirents = await fs.promises.readdir(abs, { withFileTypes: true });
+	const raw = url.searchParams.get('dir') || '';
+	const abs = raw.trim() ? resolveInput(raw, isDirectory)?.abs : ROOT;
+	if (!abs) return rejectPath(res, raw);
+	let dirents;
+	try { dirents = await fs.promises.readdir(abs, { withFileTypes: true }); }
+	catch { return sendJson(res, 404, { error: 'directory not found' }); }
 	const entries = [];
 	for (const dirent of dirents) {
 		if (SKIP_DIRS.has(dirent.name)) continue;
@@ -79,20 +139,22 @@ async function handleList(res, url) {
 		entries.push({ name: dirent.name, dir: dirent.isDirectory(), size });
 	}
 	entries.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
-	return sendJson(res, 200, { dir: relOf(abs), entries });
+	return sendJson(res, 200, { dir: relOf(abs), root: ROOT, entries });
 }
 
 async function handleRead(res, url) {
 	const rel = url.searchParams.get('path') || '';
 	if (!rel) return sendJson(res, 400, { error: 'path is required' });
-	const abs = resolveInRoot(rel);
-	if (!abs) return sendJson(res, 403, { error: 'path is outside the root' });
+	const found = resolveInput(rel, isFile);
+	if (!found) {
+		const { status, error } = outsideRootError(rel);
+		return sendJson(res, status, { error });
+	}
 	let stat;
-	try { stat = await fs.promises.stat(abs); } catch { return sendJson(res, 404, { error: 'file not found' }); }
-	if (!stat.isFile()) return sendJson(res, 400, { error: 'not a file' });
+	try { stat = fs.statSync(found.abs); } catch { return sendJson(res, 404, { error: 'file not found' }); }
 	if (stat.size > MAX_FILE) return sendJson(res, 413, { error: 'file too large' });
-	const text = await fs.promises.readFile(abs, 'utf8');
-	return sendJson(res, 200, { path: relOf(abs), text, size: stat.size });
+	const text = await fs.promises.readFile(found.abs, 'utf8');
+	return sendJson(res, 200, { path: found.rel, text, size: stat.size });
 }
 
 async function writeAtomic(abs, text) {
@@ -112,13 +174,41 @@ async function handleWrite(req, res) {
 	try { data = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
 	if (typeof data?.path !== 'string' || !data.path || typeof data?.text !== 'string')
 		return sendJson(res, 400, { error: 'path and text are required' });
-	const abs = resolveInRoot(data.path);
-	if (!abs || abs === ROOT) return sendJson(res, 403, { error: 'path is outside the root' });
-	let stat = null;
-	try { stat = await fs.promises.stat(abs); } catch { stat = null; }
-	if (stat?.isDirectory()) return sendJson(res, 400, { error: 'path is a directory' });
-	await writeAtomic(abs, data.text);
-	return sendJson(res, 200, { ok: true, path: relOf(abs), size: Buffer.byteLength(data.text, 'utf8') });
+	const found = resolveWriteTarget(data.path);
+	if (!found) return sendJson(res, 403, { error: 'path is outside the root' });
+	if (isDirectory(found.abs)) return sendJson(res, 400, { error: 'path is a directory' });
+	await writeAtomic(found.abs, data.text);
+	return sendJson(res, 200, { ok: true, path: found.rel, size: Buffer.byteLength(data.text, 'utf8') });
+}
+
+// The project companion holds paths, view position, links and settings as one JSON
+// document, so reading or writing it is a single request either way.
+async function handleProjectRead(res, url) {
+	const raw = url.searchParams.get('source') || '';
+	if (!raw.trim()) return sendJson(res, 400, { error: 'source is required' });
+	const target = projectTarget(raw);
+	if (!target) return rejectPath(res, raw);
+	await gitService.assertRealInside(target.abs);
+	const text = await readIfExists(target.abs, 'project');
+	return sendJson(res, 200, { path: target.rel, snapshot: projectFile.deserialize(text) });
+}
+
+async function handleProjectWrite(req, res) {
+	let data;
+	try { data = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'invalid JSON body' }); }
+	if (typeof data?.source !== 'string' || !data.source) return sendJson(res, 400, { error: 'source is required' });
+	const target = projectTarget(data.source);
+	if (!target) return sendJson(res, 403, { error: 'path is outside the root' });
+	await gitService.assertRealInside(target.abs);
+	const stored = projectFile.deserialize(await readIfExists(target.abs, 'project'));
+	const snapshot = data.snapshot && typeof data.snapshot === 'object'
+		? { ...data.snapshot, positions: { ...(stored?.positions || {}), ...(data.snapshot.positions || {}) } }
+		: data.snapshot;
+	if (snapshot && typeof snapshot === 'object') snapshot.cursor = projectFile.mergeCursors(stored?.cursor, snapshot.cursor);
+	const text = projectFile.serialize(snapshot);
+	if (!text) return sendJson(res, 400, { error: 'snapshot needs a version, a source and a target path' });
+	await writeAtomic(target.abs, text);
+	return sendJson(res, 200, { ok: true, path: target.rel, size: Buffer.byteLength(text, 'utf8') });
 }
 
 function linkContext(left, right) {
@@ -149,16 +239,17 @@ function queueLink(abs, action) {
 	return task;
 }
 
-async function readLinkFile(abs) {
+// Null means "no companion yet"; a directory or an oversized file is a real error.
+async function readIfExists(abs, label) {
 	try {
 		const stat = await fs.promises.stat(abs);
 		if (!stat.isFile()) {
-			const error = new Error('link path is not a file');
+			const error = new Error(`${label} path is not a file`);
 			error.status = 400;
 			throw error;
 		}
 		if (stat.size > MAX_FILE) {
-			const error = new Error('link file too large');
+			const error = new Error(`${label} file too large`);
 			error.status = 413;
 			throw error;
 		}
@@ -195,8 +286,8 @@ async function saveLinkFile(context, grouped) {
 // First access for a pair that still has a pre-0.7 system-folder file moves
 // its pairs into the companion (pruned) and deletes the legacy file.
 async function loadLinkFile(context) {
-	const companionText = await readLinkFile(context.abs);
-	const legacyText = await readLinkFile(context.legacyAbs);
+	const companionText = await readIfExists(context.abs, 'link');
+	const legacyText = await readIfExists(context.legacyAbs, 'link');
 	const companion = linkFile.parse(companionText || '');
 	if (legacyText === null) return companion;
 	const [leftLines, rightLines] = await Promise.all([linesOf(context.leftAbs), linesOf(context.rightAbs)]);
@@ -396,6 +487,8 @@ const server = http.createServer(async (req, res) => {
 		if (req.method === 'GET' && url.pathname === '/api/list') return await handleList(res, url);
 		if (req.method === 'GET' && url.pathname === '/api/read') return await handleRead(res, url);
 		if (req.method === 'POST' && url.pathname === '/api/write') return await handleWrite(req, res);
+		if (req.method === 'GET' && url.pathname === '/api/project') return await handleProjectRead(res, url);
+		if (req.method === 'POST' && url.pathname === '/api/project') return await handleProjectWrite(req, res);
 		if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/links') return await handleLinks(req, res, url);
 		if (req.method === 'GET' && url.pathname === '/api/git/status') return sendJson(res, 200, await gitService.status());
 		if (req.method === 'GET' && url.pathname === '/api/git/revisions') return sendJson(res, 200, await gitService.revisions(url.searchParams.get('path') || ''));

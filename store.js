@@ -198,6 +198,16 @@ TS.api = {
 			body: JSON.stringify({ path, text }),
 		});
 	},
+	readProject(source) {
+		return apiJson(`api/project?source=${encodeURIComponent(source)}`);
+	},
+	writeProject(source, snapshot) {
+		return apiJson('api/project', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ source, snapshot }),
+		});
+	},
 	readLinks(left, right) {
 		return apiJson(`api/links?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}`);
 	},

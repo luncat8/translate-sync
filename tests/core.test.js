@@ -292,3 +292,19 @@ test('changeRatio is 0 for identical text and grows with the rewritten share', (
 	assert.ok(big > 0.5 && big <= 1, `big=${big}`);
 	assert.equal(core.changeRatio('', 'added'), 1);
 });
+
+test('next untranslated row skips done rows, blanks and untouched copies', () => {
+	const left = ['One', '', 'Two', 'Three', 'Four'];
+	const right = ['Eins', '', 'Two', 'Deux'];
+	assert.equal(core.nextUntranslatedRow(left, right, 0), 2);
+	// the search is inclusive, so a row still open keeps answering until it is filled
+	assert.equal(core.nextUntranslatedRow(left, right, 2), 2);
+	assert.equal(core.nextUntranslatedRow(left, right, 3), 4);
+	// past the last row the search wraps to the earlier gap
+	assert.equal(core.nextUntranslatedRow(left, right, 5), 2);
+	assert.equal(core.nextUntranslatedRow(left, ['Eins', '', 'Zwei', 'Trois', 'Vier'], 0), null);
+	assert.equal(core.nextUntranslatedRow(['One', '  '], ['Uno', ''], 0), null);
+	// a letterless row copied across is finished work, but a missing copy still counts
+	assert.equal(core.nextUntranslatedRow(['<br/>', 'One'], ['<br/>', 'Uno'], 0), null);
+	assert.equal(core.nextUntranslatedRow(['<br/>', 'One'], ['', 'Uno'], 0), 0);
+});
