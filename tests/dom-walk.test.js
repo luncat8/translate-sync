@@ -23,8 +23,9 @@ function close(instance) {
 	});
 }
 
-// jsdom has no canvas metrics and no client rects; the editor only needs their shape.
+// jsdom has no canvas metrics, no client rects and no fetch; the app needs all three shapes.
 function polyfill(window) {
+	window.fetch = (input, init) => globalThis.fetch(new window.URL(input, window.location.href).href, init);
 	window.HTMLCanvasElement.prototype.getContext = () => ({
 		font: '',
 		letterSpacing: '',
@@ -52,7 +53,7 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	});
 	t.after(() => dom.window.close());
 	const win = dom.window;
-	const names = ['core', 'store', 'links', 'edits', 'editor', 'llm', 'agent'];
+	const names = ['core', 'store', 'links', 'edits', 'editor', 'llm', 'agent', 'guiTest', 'llmUI'];
 	let TS = null;
 	for (let i = 0; i < 100; i++) {
 		TS = win.TS;
@@ -60,6 +61,8 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 		await sleep(50);
 	}
 	for (const name of names) assert.ok(TS?.[name], `${name} did not register on TS`);
+	assert.equal(TS.guiTest.fill(true), true, 'the GUI fixture did not fill');
+	assert.equal(TS.state.left.lines.length, 600, 'the fixture is not 600 lines');
 	TS.state.left.path = 'l.txt';
 	TS.state.right.path = 'r.txt';
 	TS.store.saveAgentCursor(0, 0);
@@ -69,6 +72,7 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	send.checked = true;
 	send.dispatchEvent(new win.Event('change', { bubbles: true }));
 	assert.equal(win.document.getElementById('walkPanel').hidden, false, 'walk panel stayed hidden');
+	assert.ok(TS.llmUI.walkNote === '', 'walk note is not a string before the first run');
 
 	const answers = [
 		'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tr1\nright:\n\tR1',
@@ -83,16 +87,20 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	for (let i = 0; i < 200 && TS.agent.state.running; i++) await new Promise((resolve) => setTimeout(resolve, 5));
 	assert.equal(TS.agent.state.running, false, 'the walk did not end');
 	assert.deepEqual(TS.state.right.lines, ['R1', 'split-off', 'R2', 'R3', 'r4']);
-	const shown = [...win.document.querySelectorAll('.row')].slice(0, 4).map((row) => row._taR.value);
+	TS.editor.scrollToLine(0);
+	await sleep(50);
+	const shown = [0, 1, 2, 3].map((i) => TS.editor.rowEl(i)?._taR.value);
 	assert.deepEqual(shown, ['R1', 'split-off', 'R2', 'R3'], 'the DOM did not follow the buffer');
 	assert.equal(calls, 4);
 	assert.match(TS.agent.state.log.join('\n'), /line 2 -> 2 \(1\/0\/1\)/);
 	assert.match(TS.agent.state.log.join('\n'), /source exhausted/);
+	assert.match(win.document.getElementById('status').textContent, /untranslated trailing rows/);
 	assert.equal(win.document.getElementById('btnWalkStart').hidden, false);
 	assert.equal(win.document.getElementById('btnWalkStop').hidden, true);
+	assert.equal(win.document.getElementById('walkLog').textContent, TS.agent.state.log.join('\n'));
 
 	TS.agent.revertRun();
 	assert.deepEqual(TS.state.right.lines, ['r1', 'r2', 'r3', 'r4']);
-	assert.deepEqual([...win.document.querySelectorAll('.row')].slice(0, 3).map((row) => row._taR.value), ['r1', 'r2', 'r3']);
+	assert.deepEqual([0, 1, 2].map((i) => TS.editor.rowEl(i)?._taR.value), ['r1', 'r2', 'r3'], 'revert left the DOM behind');
 	assert.deepEqual(problems, []);
 });

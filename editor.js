@@ -1,5 +1,5 @@
 // owns: virtualized paired renderer, native cell editing and scrolling
-// edit for: row heights, caret navigation, split/merge, center-copy buttons, history markers
+// edit for: row heights, caret navigation, split/merge, center-copy buttons, row undo buttons, history markers
 const LINE_PX = 18;
 const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -487,6 +487,15 @@ ed.setLineText = (side, index, text) => {
 	const splice = TS.core.lineSplice(curState()[side].lines, index, text);
 	if (splice.deleteCount !== 0 || splice.parts.length) ed.spliceLines(side, splice.index, splice.deleteCount, splice.parts);
 	ed.render();
+};
+
+ed.flashRow = (line) => {
+	const rowEl = ed.rowEl(line);
+	if (!rowEl) return;
+	rowEl.classList.remove('changed');
+	void rowEl.offsetWidth;
+	rowEl.classList.add('changed');
+	setTimeout(() => rowEl.classList.remove('changed'), 2500);
 };
 
 ed.invalidateAll = () => {

@@ -46,3 +46,24 @@ test('index.html scripts compile together in a shared browser scope', () => {
 	const code = names.map((name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')).join('\n;\n');
 	assert.doesNotThrow(() => new vm.Script(code, { filename: names.join('+') }));
 });
+
+test('llm-ui.js and gui-test.js load before main.js, which wires them at init', () => {
+	const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+	const names = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+	assert.equal(names.at(-1), 'main.js');
+	for (const name of ['llm.js', 'agent.js', 'gui-test.js', 'llm-ui.js']) {
+		assert.ok(names.indexOf(name) < names.indexOf('main.js'), `${name} must load before main.js`);
+	}
+});
+
+test('every element id the scripts look up exists in index.html', () => {
+	const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+	const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+	const names = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+	assert.ok(ids.size > 20);
+	for (const name of names) {
+		const src = fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+		const lookups = [...src.matchAll(/\$'?\(\s*'([A-Za-z0-9_]+)'/g), ...src.matchAll(/getElementById\('([A-Za-z0-9_]+)'\)/g)];
+		for (const m of lookups) assert.ok(ids.has(m[1]), `${name} looks up #${m[1]}, which index.html does not define`);
+	}
+});

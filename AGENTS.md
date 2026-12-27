@@ -40,10 +40,12 @@ getObj().data().action()
 - relevance is decided from head -12. never read a full file just to learn what it is.
 
 - keep this map updated when ownership changes:
-main.js — owns boot/wiring, file bars, clipboard actions, LLM GUI, GUI test. edit for toolbar, open/save flow, LLM controls, test checks.
+main.js — owns boot/wiring, file bars, clipboard actions, status line, key bindings. edit for toolbar buttons, open/save flow, keyboard shortcuts.
+llm-ui.js — owns the LLM panel and the walk panel controls. edit for server picker, prompt field, log rendering, walk buttons and policy selects.
+gui-test.js — owns the GUI test fixture and the in-app browser checks. edit for test text and new checks.
 core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation.
 store.js — owns shared state, localStorage settings, file-API client and link migration. edit for settings schema, saved positions, link requests.
-editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, center-copy buttons, history markers.
+editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, center-copy buttons, row undo buttons, history markers.
 links.js — owns accepted-translation string pairs, derived inert/linked/failed state, severity, remote-pair picker. edit for link button states, severity colours, picker candidates, link lifetime.
 link-file.js — owns Node-only link sidecar naming and plain-text pair format. edit for path identity, validation and serialization.
 selection.js — owns same-pane text ranges, pointer/keyboard selection and native clipboard. edit for hit testing, selection editing and auto-scroll.
