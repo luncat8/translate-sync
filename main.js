@@ -160,11 +160,33 @@ function parentOf(dir) {
 }
 
 const fileDir = { left: '', right: '' };
+let serverRoot = '';
+
+// A pasted absolute path (quoted, backslashed, from another machine) is shown as the
+// root-relative one the server will actually open.
+function tidyPath(raw) {
+	const candidates = TS.core.relPathCandidates(raw, serverRoot);
+	return candidates.length ? candidates[0] : '';
+}
+
+function pastePath(event) {
+	const pasted = event.clipboardData?.getData('text/plain') ?? '';
+	const rel = tidyPath(pasted);
+	if (!rel || rel === pasted.trim()) return;
+	const input = event.target;
+	const start = input.selectionStart ?? input.value.length;
+	const end = input.selectionEnd ?? start;
+	event.preventDefault();
+	input.value = `${input.value.slice(0, start)}${rel}${input.value.slice(end)}`;
+	input.setSelectionRange(start + rel.length, start + rel.length);
+	updateSaveButtons();
+}
 
 async function refreshFileList(side) {
 	const select = $(side === 'left' ? 'filesL' : 'filesR');
 	try {
 		const data = await TS.api.list(fileDir[side]);
+		serverRoot = data.root || serverRoot;
 		select.replaceChildren();
 		// a placeholder must absorb the browser's auto-selected first option,
 		// else picking the first real entry (dir:.. inside a folder) fires no change event
@@ -206,10 +228,12 @@ async function openSide(side) {
 		TS.editor.setLines(side, core.splitText(data.text), { record: false });
 		await TS.links.attach();
 		const saved = TS.store.positionFor(data.path);
-		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: true });
+		// A remembered position belongs at the top of the view, where the work continues.
+		if (saved) TS.editor.setActive(saved.line, side, { caret: saved.offset, scroll: 'top' });
 		else TS.editor.setActive(state.activeLine, side, { scroll: true });
 		await refreshFileList(side);
 		TS.store.save();
+		TS.project?.sync();
 		updateStatus(`Opened ${data.path} (${state[side].lines.length} lines).`);
 		return true;
 	} catch (error) {
@@ -229,6 +253,7 @@ async function saveSide(side) {
 		const data = await TS.api.write(path, core.joinText(state[side].lines));
 		await TS.links.detach();
 		state[side].path = data.path || path;
+		input.value = state[side].path;
 		await TS.links.attach();
 		state[side].dirty = false;
 		fileDir[side] = dirOf(state[side].path);
@@ -246,6 +271,7 @@ function bindFileBar(side) {
 	$(`open${suffix}`).addEventListener('click', () => openSide(side));
 	$(`save${suffix}`).addEventListener('click', () => saveSide(side));
 	$(`path${suffix}`).addEventListener('input', updateSaveButtons);
+	$(`path${suffix}`).addEventListener('paste', pastePath);
 	$(`path${suffix}`).addEventListener('keydown', (event) => {
 		if (event.key === 'Enter') openSide(side);
 	});
@@ -281,6 +307,11 @@ function bindKeys() {
 			if (!event.repeat) reportRowUndo(state.activeLine, event.shiftKey);
 			return;
 		}
+		if (event.code === 'KeyG' && !event.shiftKey) {
+			event.preventDefault();
+			if (!event.repeat) jumpNextGap();
+			return;
+		}
 		const digit = /^Digit([123])$|^Numpad([123])$/.exec(event.code);
 		if (!digit) return;
 		event.preventDefault();
@@ -290,6 +321,19 @@ function bindKeys() {
 		else if (which === '2') sendOrCopy('sentence');
 		else if (!state.settings.sendToLLM) doPaste();
 	});
+}
+
+// The row under the caret is the one being worked on, so a second press must move:
+// when the current row is itself the gap, look past it.
+function jumpNextGap() {
+	const at = TS.core.nextUntranslatedRow(state.left.lines, state.right.lines, state.activeLine);
+	const line = at === state.activeLine ? TS.core.nextUntranslatedRow(state.left.lines, state.right.lines, at + 1) : at;
+	if (line === null) {
+		setStatus('No rows left to translate: every source line has its own translation.');
+		return;
+	}
+	TS.editor.setActive(line, 'right', { caret: 0, scroll: 'top', focus: true });
+	setStatus(`Line ${line + 1}: ${state.right.lines[line]?.trim() ? 'still a copy of the source' : 'no translation yet'}.`);
 }
 
 function sendOrCopy(kind) {
@@ -326,6 +370,8 @@ function init() {
 	$('btnCopySentence').addEventListener('click', () => sendOrCopy('sentence'));
 	$('btnPaste').addEventListener('click', () => doPaste());
 	$('btnTest').addEventListener('click', () => { if (TS.guiTest.fill(false)) void TS.guiTest.run(); });
+	$('btnNextGap').addEventListener('click', jumpNextGap);
+	TS.project.init({ setStatus, updateStatus, openSide, saveSide });
 	$('chkDiscrete').addEventListener('change', (event) => {
 		state.settings.discrete = event.target.checked;
 		TS.store.save();
@@ -351,7 +397,7 @@ function init() {
 	(async () => {
 		if (saved.left) await openSide('left');
 		if (saved.right) await openSide('right');
-		if (saved.left) TS.editor.setActive(state.activeLine, state.activeSide, { scroll: true });
+		if (saved.left) TS.editor.setActive(state.activeLine, state.activeSide, { scroll: 'top' });
 	})();
 }
 

@@ -14,10 +14,13 @@
 	<button type="button" id="btnCopyLine" title="Copy selected line from both sides (Ctrl+1 / Alt+1)">Copy line</button>
 	<button type="button" id="btnCopySentence" title="Copy selected sentence from both sides (Ctrl+2 / Alt+2)">Copy sentence</button>
 	<button type="button" id="btnPaste" title="Paste clipboard back to the copied position (Ctrl+3 / Alt+3)">Paste to place</button>
+	<button type="button" id="btnNextGap" title="Jump to the next row whose translation is missing or still a copy (Ctrl+G)">Next gap</button>
 	<button type="button" id="btnTest" title="Fill both panes with 600 generated lines and run the in-app checks">GUI test</button>
 	<label><input type="checkbox" id="chkDiscrete" checked> Discrete scroll by lines</label>
 	<label><input type="checkbox" id="chkWrap" checked> Wrap long lines</label>
 	<label><input type="checkbox" id="chkSendLLM"> Send to LLM</label>
+	<button type="button" id="btnProjSave" title="Save the project file next to the source: both paths, line position, links, walk cursor, settings (Ctrl+S)">Save project</button>
+	<button type="button" id="btnProjLoad" title="Open that project file to restore source, target, position and links">Load project</button>
 	<label title="Git history (on by default): click a changed line number to pin its comparison with the selected version (text stays selectable), click again to close; Shift+click shows the previous version plain; long press returns to the current line"><input type="checkbox" id="chkGit" checked disabled> Git history</label>
 </header>
 <div id="filebars">
@@ -29,13 +32,12 @@
 		<select id="filesL" aria-label="Browse left folder"></select>
 		<div class="historyControls" id="historyControlsL" hidden>
 			<select id="historyL" aria-label="Left historical version"></select>
-			<button type="button" id="commitL">Commit this file</button>
+			<button type="button" id="commitL" title="Click again to commit this file now; the message is the date plus any note typed here">Commit this file</button>
 			<button type="button" id="prevL" title="Previous changed row">Previous</button>
 			<button type="button" id="nextL" title="Next changed row">Next</button>
 			<button type="button" id="initL" hidden>Init repository</button>
 			<div class="commitRow" id="commitRowL" hidden>
-				<input id="commitMsgL" type="text" spellcheck="false" placeholder="Commit message" aria-label="Left commit message">
-				<button type="button" id="commitGoL">Commit now</button>
+				<input id="commitMsgL" type="text" spellcheck="false" aria-label="Left commit note">
 				<button type="button" id="commitXL" title="Cancel commit">×</button>
 			</div>
 			<span class="historyStatus" id="historyStatusL"></span>
@@ -50,13 +52,12 @@
 		<select id="filesR" aria-label="Browse right folder"></select>
 		<div class="historyControls" id="historyControlsR" hidden>
 			<select id="historyR" aria-label="Right historical version"></select>
-			<button type="button" id="commitR">Commit this file</button>
+			<button type="button" id="commitR" title="Click again to commit this file now; the message is the date plus any note typed here">Commit this file</button>
 			<button type="button" id="prevR" title="Previous changed row">Previous</button>
 			<button type="button" id="nextR" title="Next changed row">Next</button>
 			<button type="button" id="initR" hidden>Init repository</button>
 			<div class="commitRow" id="commitRowR" hidden>
-				<input id="commitMsgR" type="text" spellcheck="false" placeholder="Commit message" aria-label="Right commit message">
-				<button type="button" id="commitGoR">Commit now</button>
+				<input id="commitMsgR" type="text" spellcheck="false" aria-label="Right commit note">
 				<button type="button" id="commitXR" title="Cancel commit">×</button>
 			</div>
 			<span class="historyStatus" id="historyStatusR"></span>
@@ -127,6 +128,7 @@
 <script src="agent.js"></script>
 <script src="gui-test.js"></script>
 <script src="llm-ui.js"></script>
+<script src="project.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

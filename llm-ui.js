@@ -208,11 +208,6 @@
 		TS.agent.state.onStatus = (text) => { TS.llmUI.walkNote = text; ui.updateStatus(); syncWalkControls(); };
 		TS.agent.state.onStep = () => { renderWalkLog(); syncWalkControls(); TS.store.saveSoon(); };
 		TS.agent.state.onRejectRow = (index) => { TS.editor.flashRow(index); $('llmLogPanel').open = true; renderLlmLogs(); };
-		$('walkPrompt').value = state.settings.agentPrompt || '';
-		$('walkPrompt').placeholder = TS.agent.DEFAULT_SYSTEM;
-		$('walkReject').value = state.settings.agentOnReject || 'stop';
-		$('walkEffort').value = state.settings.agentEffort || 'auto';
-	$('walkCheckpoint').checked = state.settings.agentCheckpoint !== false;
 		$('btnWalkStart').addEventListener('click', () => {
 			if (TS.agent.start(state.activeLine)) syncWalkControls();
 		});
@@ -246,6 +241,19 @@
 		$('btnCopySentence').title = send ? 'Send selected sentence to LLM (Ctrl+2 / Alt+2)' : 'Copy selected sentence from both sides (Ctrl+2 / Alt+2)';
 		$('btnPaste').hidden = send;
 		syncLlmVisibility(send);
+	}
+
+	// Everything the panel shows about the current settings, in one place, so a
+	// project file can be applied without re-running the bindings.
+	function syncSettings() {
+		$('chkFixSource').checked = Boolean(state.settings.llmFixSource);
+		$('chkTranslate').checked = state.settings.llmTranslate !== false;
+		$('llmPrompt').value = state.settings.llmPrompt || TS.llm.buildPrompt({ fixSource: state.settings.llmFixSource, translate: state.settings.llmTranslate });
+		$('walkPrompt').value = state.settings.agentPrompt || '';
+		$('walkPrompt').placeholder = TS.agent.DEFAULT_SYSTEM;
+		$('walkReject').value = state.settings.agentOnReject || 'stop';
+		$('walkEffort').value = state.settings.agentEffort || 'auto';
+		$('walkCheckpoint').checked = state.settings.agentCheckpoint !== false;
 	}
 
 	function bindControls() {
@@ -298,11 +306,10 @@
 		scan: scanLlmServers,
 		send: sendToLLM,
 		syncSendMode,
+		syncSettings,
 		init(deps) {
 			ui = deps;
-			$('chkFixSource').checked = Boolean(state.settings.llmFixSource);
-			$('chkTranslate').checked = state.settings.llmTranslate !== false;
-			$('llmPrompt').value = state.settings.llmPrompt || TS.llm.buildPrompt({ fixSource: state.settings.llmFixSource, translate: state.settings.llmTranslate });
+			syncSettings();
 			syncSendMode();
 			bindControls();
 			bindWalk();

@@ -656,7 +656,10 @@ ed.setActive = (line, side, opts = {}) => {
 	if (opts.caret !== undefined) s.caret[s.activeSide] = opts.caret;
 	const activeText = s[s.activeSide].lines[s.activeLine] || '';
 	s.caret[s.activeSide] = Math.max(0, Math.min(s.caret[s.activeSide], activeText.length));
-	if (opts.scroll) ed.ensureVisible(s.activeLine);
+	// Restoring a position wants the row at the top of the view; walking with the
+	// keyboard only needs it not to be hidden below the fold.
+	if (opts.scroll === 'top') ed.scrollToLine(s.activeLine);
+	else if (opts.scroll) ed.ensureVisible(s.activeLine);
 	if (opts.render === false) {
 		const old = ed.rowsByIdx.get(previous);
 		const current = ed.rowsByIdx.get(s.activeLine);

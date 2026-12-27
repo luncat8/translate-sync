@@ -16,6 +16,18 @@
 	const element = (side, name) => $(`${name}${suffix(side)}`);
 	const currentPath = (side) => TS.state[side].path || '';
 
+	// The date alone identifies a checkpoint well enough to commit without typing,
+	// so the message field stays empty and only adds a note to it.
+	function commitStamp(date = new Date()) {
+		const pad = (value) => String(value).padStart(2, '0');
+		return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+	}
+
+	function commitMessage(side) {
+		const note = element(side, 'commitMsg').value.trim();
+		return note ? `${commitStamp()} ${note}` : commitStamp();
+	}
+
 	function setOptions(side) {
 		const panel = panels[side];
 		const select = element(side, 'history');
@@ -52,7 +64,6 @@
 			element(side, 'history').disabled = !repo || !hasPath || panel.loading || panel.busy;
 			element(side, 'commit').disabled = !repo || !hasPath || panel.loading || panel.busy;
 			element(side, 'commitMsg').disabled = panel.loading || panel.busy;
-			element(side, 'commitGo').disabled = panel.loading || panel.busy;
 			element(side, 'commitX').disabled = panel.loading || panel.busy;
 			let message = '';
 			if (enabled && !gitStatus) message = 'Checking Git…';
@@ -251,22 +262,22 @@
 
 	function openCommitRow(side) {
 		element(side, 'commitRow').hidden = false;
+		element(side, 'commit').textContent = 'Commit now';
 		const input = element(side, 'commitMsg');
-		input.value = `translate-sync: ${currentPath(side)}`;
+		input.placeholder = `${commitStamp()} · optional note`;
 		input.focus();
-		input.select();
 	}
 
 	function closeCommitRow(side) {
 		element(side, 'commitRow').hidden = true;
+		element(side, 'commit').textContent = 'Commit this file';
 	}
 
 	async function commit(side) {
 		const panel = panels[side];
 		const path = currentPath(side);
 		if (!enabled || !gitStatus?.repo || !path || panel.busy) return;
-		const message = element(side, 'commitMsg').value;
-		if (!message?.trim()) { element(side, 'commitMsg').focus(); return; }
+		const message = commitMessage(side);
 		const text = TS.core.joinText(TS.state[side].lines);
 		panel.busy = true;
 		panel.token++;
@@ -274,7 +285,8 @@
 		updateControls();
 		try {
 			const result = await TS.api.gitCommit(path, message, text);
-			closeCommitRow(side);
+			element(side, 'commitMsg').value = '';
+			openCommitRow(side);
 			const samePath = currentPath(side) === path;
 			const unchanged = samePath && TS.core.joinText(TS.state[side].lines) === text;
 			if (unchanged) TS.state[side].dirty = false;
@@ -310,8 +322,10 @@
 		TS.editor.onLinesChange = linesChanged;
 		for (const side of ['left', 'right']) {
 			element(side, 'history').addEventListener('change', (event) => void selectRevision(side, event.target.value));
-			element(side, 'commit').addEventListener('click', () => openCommitRow(side));
-			element(side, 'commitGo').addEventListener('click', () => void commit(side));
+			element(side, 'commit').addEventListener('click', () => {
+				if (element(side, 'commitRow').hidden) openCommitRow(side);
+				else void commit(side);
+			});
 			element(side, 'commitX').addEventListener('click', () => closeCommitRow(side));
 			element(side, 'commitMsg').addEventListener('keydown', (event) => {
 				if (event.key === 'Enter') void commit(side);
