@@ -74,6 +74,13 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	assert.equal(win.document.getElementById('walkPanel').hidden, false, 'walk panel stayed hidden');
 	assert.ok(TS.llmUI.walkNote === '', 'walk note is not a string before the first run');
 
+	const writes = [];
+	const realApi = TS.api;
+	TS.api = Object.assign({}, realApi, {
+		async write(path, text) { writes.push({ path, text }); return { path, size: text.length }; },
+		async gitStatus() { return { repo: false }; },
+	});
+	TS.state.settings.agentCheckpoint = false;
 	const answers = [
 		'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tr1\nright:\n\tR1',
 		'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tsplit-off',
@@ -92,7 +99,9 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	const shown = [0, 1, 2, 3].map((i) => TS.editor.rowEl(i)?._taR.value);
 	assert.deepEqual(shown, ['R1', 'split-off', 'R2', 'R3'], 'the DOM did not follow the buffer');
 	assert.equal(calls, 4);
-	assert.match(TS.agent.state.log.join('\n'), /line 2 -> 2 \(1\/0\/1\)/);
+	assert.match(TS.agent.state.log.join('\n'), /line 2 -> 2 fill \(1\/0\/1\)/);
+	assert.ok(writes.some((entry) => entry.path === 'r.txt' && entry.text.includes('split-off')), 'the run did not save the translation');
+	assert.equal(TS.state.right.dirty, false, 'a saved buffer still claims unsaved work');
 	assert.match(TS.agent.state.log.join('\n'), /source exhausted/);
 	assert.match(win.document.getElementById('status').textContent, /untranslated trailing rows/);
 	assert.equal(win.document.getElementById('btnWalkStart').hidden, false);

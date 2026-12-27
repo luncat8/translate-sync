@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const agent = require('../agent.js');
 const edits = require('../edits.js');
+const core = require('../core.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -28,13 +29,22 @@ function harness(answer, options = {}) {
 	const calls = [];
 	const splices = [];
 	const status = [];
+	const writes = [];
+	const commits = [];
+	const refreshed = [];
 	Object.assign(globalThis.TS, {
 		state: {
 			left: { lines: left, path: 'l.txt' },
 			right: { lines: right, path: 'r.txt' },
 			activeLine: 0,
 			activeSide: 'left',
-			settings: { llmServer: 'http://x/v1', llmModel: 'm', agentOnReject: options.onReject, agentEffort: options.effort || 'off' },
+			settings: {
+				llmServer: 'http://x/v1',
+				llmModel: 'm',
+				agentOnReject: options.onReject,
+				agentEffort: options.effort || 'off',
+				agentCheckpoint: options.checkpoint !== false,
+			},
 		},
 		editor: {
 			spliceLines(side, index, deleteCount, parts) {
@@ -63,15 +73,22 @@ function harness(answer, options = {}) {
 			addLog() {},
 		},
 		store: { saveSoon() {}, saveAgentCursor() {}, agentCursor: () => null },
+		core,
+		history: { saved(side) { refreshed.push(side); } },
+		api: {
+			async write(path, text) { writes.push({ path, text }); return { path, size: text.length }; },
+			async gitCommit(path, message, text) { commits.push({ path, message, text }); return { rev: 'deadbeef123', noop: false, saved: true }; },
+		},
 	});
 	edits.reset();
+	agent.state.saveDelay = 0;
 	agent.state.onStatus = (text) => status.push(text);
 	agent.state.onStep = null;
 	agent.state.log = [];
 	agent.state.cursor = null;
 	agent.state.running = false;
 	agent.state.stopRequested = false;
-	return { calls, splices, right, left, status };
+	return { calls, splices, right, left, status, writes, commits, refreshed };
 }
 
 test('the walk inserts a missing translation without deleting anything', async () => {
@@ -214,4 +231,81 @@ test('a saved cursor for another row does not move the right side', async () => 
 	assert.deepEqual([agent.state.cursor.leftIndex, agent.state.cursor.rightIndex], [2, 2]);
 	await waitFor(() => !agent.state.running);
 	assert.deepEqual(globalThis.TS.state.right.lines, ['r1', 'r2', 'R3']);
+});
+
+test('the run starts from a git checkpoint and saves without committing', async () => {
+	const h = harness((index) => re(index + 1));
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.deepEqual(h.commits.map((c) => c.path), ['l.txt', 'r.txt']);
+	assert.match(h.commits[0].message, /^translate-sync walk start \d\d-\d\d$/);
+	assert.deepEqual(h.commits[1].text, 'r1\nr2\nr3');
+	assert.deepEqual(h.commits[0].text, 'a1\na2\na3');
+	assert.equal(h.writes.length, 1, 'the run saved more than once');
+	assert.match(h.writes[0].text, /R3/);
+	assert.deepEqual(h.refreshed, ['right']);
+	assert.equal(globalThis.TS.state.right.dirty, false);
+	assert.ok(logHas(/left checkpoint deadbee/));
+});
+
+test('checkpoint off walks without touching git', async () => {
+	const h = harness((index) => re(index + 1), { checkpoint: false });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.commits.length, 0);
+	assert.ok(logHas(/git checkpoint off/));
+});
+
+test('a model mismatch stops the run without writing anything', async () => {
+	const h = harness('mismatch: these rows are a different scene entirely');
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.splices.length, 0);
+	assert.deepEqual(h.right, ['r1', 'r2', 'r3']);
+	assert.equal(agent.state.cursor.halted, 1);
+	assert.ok(logHas(/line 1 halted: the model says the rows do not match/));
+	assert.ok(logHas(/halted on line 1/));
+});
+
+test('two blank rows step past without a request', async () => {
+	const h = harness((index) => (index === 0 ? re(1) : re(3)), { left: ['a1', '', 'a3'], right: ['r1', '', 'r3'] });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 2);
+	assert.ok(logHas(/line 2 blank/));
+	assert.deepEqual(h.right, ['R1', '', 'R3']);
+});
+
+test('an empty source row over a filled target row halts for the user', async () => {
+	const h = harness((index) => re(index + 1), { left: ['a1', '', 'a3'], right: ['r1', 'r2', 'r3'] });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 1, 'a request was made past the alignment break');
+	assert.deepEqual(h.right, ['R1', 'r2', 'r3']);
+	assert.equal(agent.state.cursor.halted, 1);
+	assert.ok(logHas(/line 2 halted: no source text, target row is not empty/));
+});
+
+test('an empty source row with no target row left simply advances', async () => {
+	const h = harness(re(1), { left: ['a1', ''], right: ['r1'] });
+	agent.start(0);
+	assert.ok(await waitFor(() => !agent.state.running));
+	assert.equal(h.calls.length, 1);
+	assert.deepEqual(h.right, ['R1']);
+	assert.equal(agent.state.cursor.halted, 0);
+});
+
+test('a failed save is reported and the walk keeps its buffer', async () => {
+	const h = harness((index) => re(index + 1));
+	globalThis.TS.api.write = async () => { throw new Error('disk full'); };
+	agent.start(0);
+	assert.ok(await waitFor(() => agent.state.cursor.saveErrors === 1), 'the failed write was never reported');
+	assert.deepEqual(h.right, ['R1', 'R2', 'R3']);
+	assert.ok(logHas(/save failed: disk full/));
+	assert.match(h.status.at(-1), /save failed 1x/);
+	assert.equal(h.calls.length, 3, 'a save failure stopped the walk');
+	globalThis.TS.state.right.dirty = true;
+	agent.revertRun();
+	await waitFor(() => agent.state.cursor.saveErrors === 2);
+	assert.match(agent.state.log.join('\n'), /save failed: disk full/);
 });

@@ -22,6 +22,7 @@ TS.state = {
 		agentPrompt: '',
 		agentOnReject: 'stop',
 		agentEffort: 'auto',
+		agentCheckpoint: true,
 		reasoningProbe: {},
 	},
 	positions: {},

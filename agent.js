@@ -20,6 +20,12 @@
 		'produced: how many right lines the answer writes (1 to 4)',
 		'supersedes: the exact current right lines, one tab-prefixed line each',
 		'right: the translated lines, one tab-prefixed line each',
+		'',
+		'Decide the case first: an empty right row is translated in place (replaced: 1 echoing',
+		'the blank line, never an insert above it); an outdated right row is updated with the',
+		'minimal change; an approved row that still fits is kept as it is.',
+		'If the right rows do not belong to this source text at all, answer only',
+		'`mismatch: <short reason>` and write nothing else.',
 	].join('\n');
 
 	function systemPrompt() {
@@ -87,13 +93,14 @@
 		return flat.length > 90 ? `${flat.slice(0, 90)}…` : flat;
 	}
 
-	// Everything before the first `consumed:` line is thinking or preamble and is ignored.
+	// Everything before the first contract keyword is thinking or preamble and is ignored.
 	function parseAnswer(text) {
 		const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
 		const { start, end } = contentRange(lines);
+		const answer = { consumed: undefined, replaced: undefined, produced: undefined, mismatch: '', supersedes: [], right: [] };
+		const keyword = /^\s*(consumed|replaced|produced|mismatch)\s*[:=]/;
 		let first = -1;
-		for (let i = start; i < end; i++) if (/^\s*consumed\s*[:=]/.test(lines[i])) { first = i; break; }
-		const answer = { consumed: undefined, replaced: undefined, produced: undefined, supersedes: [], right: [] };
+		for (let i = start; i < end; i++) if (keyword.test(lines[i])) { first = i; break; }
 		if (first < 0) return answer;
 		let mode = 'counts';
 		for (let i = first; i < end; i++) {
@@ -102,6 +109,7 @@
 			if ((m = /^\s*consumed\s*[:=]\s*(\d+)/.exec(line))) { answer.consumed = Number(m[1]); continue; }
 			if ((m = /^\s*replaced\s*[:=]\s*(\d+)/.exec(line))) { answer.replaced = Number(m[1]); continue; }
 			if ((m = /^\s*produced\s*[:=]\s*(\d+)/.exec(line))) { answer.produced = Number(m[1]); continue; }
+			if ((m = /^\s*mismatch\s*[:=]\s*(.*)$/.exec(line))) { answer.mismatch = m[1].trim(); continue; }
 			if (/^\s*supersedes\s*:\s*$/.test(line)) { mode = 'supersedes'; continue; }
 			if (/^\s*right\s*:\s*$/.test(line)) { mode = 'right'; continue; }
 			if (!line.startsWith('\t')) continue;
@@ -109,6 +117,16 @@
 			else if (mode === 'right') answer.right.push(line.slice(1));
 		}
 		return answer;
+	}
+
+	// The label is what the counts did, so the log reads as the model's decision.
+	function caseLabel(answer, noop) {
+		if (answer.mismatch) return 'mismatch';
+		if (noop) return 'keep';
+		if (!answer.replaced) return 'fill';
+		if (answer.produced > answer.replaced) return 'split';
+		if (answer.produced < answer.replaced) return 'merge';
+		return 'update';
 	}
 
 	function sameLines(a, b) {
@@ -120,6 +138,7 @@
 	function validateAnswer(answer, env) {
 		const { left, right, leftIndex, rightIndex, links } = env;
 		const { consumed, replaced, produced } = answer;
+		if (answer.mismatch) return { ok: true, mismatch: true };
 		if (!Number.isInteger(consumed) || consumed < 1 || consumed > CONSUMED_MAX) return { ok: false, reason: 'consumed count' };
 		if (!Number.isInteger(replaced) || replaced < 0 || replaced > REPLACED_MAX) return { ok: false, reason: 'replaced count' };
 		if (!Number.isInteger(produced) || produced < 1 || produced > PRODUCED_MAX) return { ok: false, reason: 'produced count' };
@@ -175,10 +194,66 @@
 		cursor: null,
 		prefixHash: '',
 		log: [],
+		saveDelay: 1200,
+		saveTimer: 0,
 		onStatus: null,
 		onStep: null,
 		onRejectRow: null,
 	};
+
+	function fileText(side) {
+		return TS.core.joinText(TS.state[side].lines);
+	}
+
+	function stamp() {
+		const d = new Date();
+		return `${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
+	}
+
+	// The run starts from a committed state, so an undo-all is a git revert, not a hope.
+	async function checkpoint() {
+		if (!TS.state.settings.agentCheckpoint) {
+			logStep('git checkpoint off — no commit before the run');
+			return;
+		}
+		for (const side of ['left', 'right']) {
+			const path = TS.state[side].path;
+			if (!path) {
+				logStep(`no git checkpoint: ${side} file has no path`);
+				continue;
+			}
+			try {
+				const result = await TS.api.gitCommit(path, `translate-sync walk start ${stamp()}`, fileText(side));
+				TS.state[side].dirty = false;
+				logStep(`${side} checkpoint ${result.noop ? 'unchanged' : String(result.rev || '').slice(0, 7)}`);
+			} catch (error) {
+				logStep(`git checkpoint failed (${side}): ${error.message}`);
+			}
+		}
+	}
+
+	function scheduleSave() {
+		if (!TS.state.right.path || !run.saveDelay) return;
+		if (run.saveTimer) clearTimeout(run.saveTimer);
+		run.saveTimer = setTimeout(() => {
+			run.saveTimer = 0;
+			void flushSave();
+		}, run.saveDelay);
+	}
+
+	// Disk follows the buffer without a commit; history repaints from the checkpoint.
+	async function flushSave() {
+		if (!TS.state.right.path) return;
+		try {
+			await TS.api.write(TS.state.right.path, fileText('right'));
+			TS.state.right.dirty = false;
+			TS.history?.saved?.('right');
+		} catch (error) {
+			if (run.cursor) run.cursor.saveErrors += 1;
+			logStep(`save failed: ${error.message}`);
+			if (run.cursor) status(progressLine());
+		}
+	}
 
 	function status(text) {
 		run.onStatus?.(text);
@@ -196,6 +271,7 @@
 	}
 
 	async function loop() {
+		await checkpoint();
 		while (run.running && !run.stopRequested) {
 			if (!await stepOnce(false)) break;
 			status(progressLine());
@@ -214,6 +290,8 @@
 			`done ${c.done}`,
 			`skipped ${c.skipped}`,
 			`failed ${c.failed}`,
+			c.halted ? `halted ${c.halted}` : '',
+			c.saveErrors ? `save failed ${c.saveErrors}x` : '',
 			rate ? `${rate}/min` : '',
 			rate && remaining ? `~${Math.max(1, Math.ceil(remaining / rate))} min left` : '',
 			// Only an ended run has left rows that will never be asked about.
@@ -226,8 +304,17 @@
 		if (!run.running) return;
 		run.running = false;
 		run.stopRequested = false;
+		if (run.saveTimer) clearTimeout(run.saveTimer);
+		run.saveTimer = 0;
+		void flushSave();
 		status(progressLine(reason));
-		logStep(`${reason} at line ${run.cursor.leftIndex + 1} (done ${run.cursor.done}, skipped ${run.cursor.skipped}, failed ${run.cursor.failed})`);
+		const c = run.cursor;
+		logStep(`${reason} at line ${c.leftIndex + 1} (done ${c.done}, skipped ${c.skipped}, failed ${c.failed}, halted ${c.halted})`);
+	}
+
+	// The row the run stopped on is the row the user has to look at.
+	function showRow(line) {
+		TS.editor.setActive(line, 'right', { scroll: true });
 	}
 
 	async function stepOnce(retried) {
@@ -250,11 +337,16 @@
 			return { kind: 'linked' };
 		}
 		if (!String(L[li]).trim()) {
-			c.leftIndex += 1;
-			c.skipped += 1;
-			logStep(`line ${li + 1} empty`);
-			saveCursor(c);
-			return { kind: 'empty' };
+			const targetMissing = ri >= R.length;
+			if (targetMissing || !String(R[ri]).trim()) {
+				c.leftIndex += 1;
+				if (!targetMissing) c.rightIndex += 1;
+				c.skipped += 1;
+				logStep(`line ${li + 1} blank`);
+				saveCursor(c);
+				return { kind: 'blank' };
+			}
+			return halt(li, 'no source text, target row is not empty');
 		}
 		const view = buildWindow(L, R, li, ri, TS.links);
 		const messages = [
@@ -295,9 +387,11 @@
 		const answer = parseAnswer(result.text);
 		const check = validateAnswer(answer, { left: L, right: R, leftIndex: li, rightIndex: ri, links: TS.links });
 		if (!check.ok) return reject(check.reason, answer, retried, null, result.text);
+		if (check.mismatch) return halt(li, `the model says the rows do not match: ${answer.mismatch}`);
+		const counts = `${answer.consumed}/${answer.replaced}/${answer.produced}`;
 		if (check.noop) {
 			c.done += 1;
-			logStep(`line ${li + 1} noop (${answer.consumed}/${answer.replaced}/${answer.produced}) ${elapsed} ms`);
+			logStep(`line ${li + 1} ${caseLabel(answer, true)} (${counts}) ${elapsed} ms`);
 			Object.assign(c, advance(c, answer));
 			saveCursor(c);
 			return { kind: 'noop', answer };
@@ -306,12 +400,23 @@
 		if (op) c.stepOps.push({ op, leftIndex: li, rightIndex: ri });
 		TS.editor.render();
 		TS.editor.onStateChange?.('right');
+		scheduleSave();
 		c.done += 1;
 		Object.assign(c, advance(c, answer));
 		saveCursor(c);
-		logStep(`line ${li + 1} -> ${ri + 1} (${answer.consumed}/${answer.replaced}/${answer.produced}) ${elapsed} ms`);
+		logStep(`line ${li + 1} -> ${ri + 1} ${caseLabel(answer, false)} (${counts}) ${elapsed} ms`);
 		TS.editor.setActive(c.leftIndex, s.activeSide, { scroll: true });
 		return { kind: 'applied', answer };
+	}
+
+	// A halt is the user's decision point: the run ends there and the row is on screen.
+	function halt(line, reason) {
+		run.cursor.halted += 1;
+		logStep(`line ${line + 1} halted: ${reason}`);
+		run.onRejectRow?.(line);
+		showRow(line);
+		finish(`halted on line ${line + 1}: ${reason}`);
+		return null;
 	}
 
 	async function reject(reason, answer, retried, error, raw) {
@@ -325,6 +430,7 @@
 		if (policy === 'retry' && !retried) return stepOnce(true);
 		if (policy !== 'skip') {
 			c.failed += 1;
+			showRow(li);
 			finish(`stopped on line ${li + 1}: ${reason}`);
 			return null;
 		}
@@ -349,7 +455,7 @@
 			? Math.max(0, Math.min(saved.rightIndex, s.right.lines.length))
 			: leftIndex;
 		run.prefixHash = '';
-		run.cursor = { leftIndex, rightIndex, done: 0, skipped: 0, failed: 0, startedAt: Date.now(), stepOps: [] };
+		run.cursor = { leftIndex, rightIndex, done: 0, skipped: 0, failed: 0, halted: 0, saveErrors: 0, startedAt: Date.now(), stepOps: [] };
 		run.log = [];
 		run.running = true;
 		run.stopRequested = false;
@@ -381,6 +487,7 @@
 		TS.editor.invalidateAll();
 		TS.editor.render();
 		TS.editor.onStateChange?.('right');
+		void flushSave();
 		TS.store.saveAgentCursor(c.leftIndex, c.rightIndex);
 		logStep(`reverted ${reverted} step${reverted === 1 ? '' : 's'}`);
 		return reverted;
@@ -401,6 +508,7 @@
 		advance,
 		maxTokensFor,
 		hashPrefix,
+		caseLabel,
 		progressLine,
 		start,
 		stop,

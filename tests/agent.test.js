@@ -89,7 +89,7 @@ test('parseAnswer drops prose, fences and blank lines before the contract', () =
 		'```',
 	].join('\n');
 	const answer = agent.parseAnswer(raw);
-	assert.deepEqual(answer, { consumed: 2, replaced: 1, produced: 2, supersedes: ['r2'], right: ['R2 new', 'R2b extra'] });
+	assert.deepEqual(answer, { consumed: 2, replaced: 1, produced: 2, mismatch: '', supersedes: ['r2'], right: ['R2 new', 'R2b extra'] });
 });
 
 test('parseAnswer tolerates spaced colons and prose after the bodies', () => {
@@ -180,4 +180,21 @@ test('the step window is the only part of the message list that changes', () => 
 	const view = agent.buildWindow(LEFT, RIGHT, 1, 1, links([]));
 	assert.deepEqual(view.leftSource, ['a2', 'a3']);
 	assert.equal(agent.maxTokensFor(view) > 0, true);
+});
+
+test('a mismatch answer carries no counts and writes nothing', () => {
+	const answer = agent.parseAnswer('Looking at this…\nmismatch: the right rows are a different scene');
+	assert.equal(answer.mismatch, 'the right rows are a different scene');
+	assert.equal(answer.consumed, undefined);
+	const check = agent.validateAnswer(answer, env());
+	assert.deepEqual(check, { ok: true, mismatch: true });
+});
+
+test('caseLabel names what the counts decided', () => {
+	assert.equal(agent.caseLabel({ consumed: 1, replaced: 0, produced: 1 }, false), 'fill');
+	assert.equal(agent.caseLabel({ replaced: 1, produced: 1 }, true), 'keep');
+	assert.equal(agent.caseLabel({ replaced: 1, produced: 2 }, false), 'split');
+	assert.equal(agent.caseLabel({ replaced: 2, produced: 1 }, false), 'merge');
+	assert.equal(agent.caseLabel({ replaced: 1, produced: 1 }, false), 'update');
+	assert.equal(agent.caseLabel({ mismatch: 'other scene', replaced: 1, produced: 1 }, false), 'mismatch');
 });

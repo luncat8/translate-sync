@@ -212,6 +212,7 @@
 		$('walkPrompt').placeholder = TS.agent.DEFAULT_SYSTEM;
 		$('walkReject').value = state.settings.agentOnReject || 'stop';
 		$('walkEffort').value = state.settings.agentEffort || 'auto';
+	$('walkCheckpoint').checked = state.settings.agentCheckpoint !== false;
 		$('btnWalkStart').addEventListener('click', () => {
 			if (TS.agent.start(state.activeLine)) syncWalkControls();
 		});
