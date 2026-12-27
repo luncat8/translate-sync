@@ -50,19 +50,21 @@ test('the commit button opens empty, commits with the date, and stays put for th
 	assert.equal(commits[0].path, 'draft/example1/source.txt');
 	assert.match(commits[0].message, STAMP, 'an empty note must commit with the date alone');
 	assert.equal(commits[0].text, 'Один говорит.\nДругой возражает.');
-	assert.equal($('commitRowL').hidden, false, 'the row closed, so the next commit needs an extra click');
+	assert.ok(await until(() => $('commitRowL').hidden), 'the message row did not auto-close after the commit');
+	assert.equal($('commitL').textContent, 'Commit this file', 'the button did not return to its idle label');
 	assert.equal($('commitMsgL').value, '', 'the used note was not cleared for the next commit');
 
 	// the panel stays busy while the revision list reloads after a commit
 	assert.ok(await until(() => !$('commitMsgL').disabled), 'the panel never came back from the commit');
+	$('commitL').click();
+	assert.equal($('commitRowL').hidden, false, 'the first click after an auto-close did not reopen the row');
 	$('commitMsgL').value = 'before the rewrite';
 	$('commitL').click();
 	assert.ok(await until(() => commits.length === 2), 'the same button did not commit again');
 	assert.match(commits[1].message, new RegExp(` ${'before the rewrite'}$`), 'the note was not appended to the date');
 
 	assert.ok(await until(() => !$('commitXL').disabled), 'the commit row never came back from the second commit');
-	$('commitXL').click();
-	assert.equal($('commitRowL').hidden, true);
+	assert.ok(await until(() => $('commitRowL').hidden), 'the row did not auto-close after the second commit');
 	assert.equal($('commitL').textContent, 'Commit this file');
 	assert.deepEqual(problems, []);
 });

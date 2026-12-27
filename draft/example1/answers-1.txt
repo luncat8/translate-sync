@@ -1,0 +1,19 @@
+consumed: 1
+replaced: 1
+produced: 1
+supersedes:
+	
+right:
+	<p class="OE">— Drill through the hull and run a wire to the extra battery in the basket.</p>
+---
+consumed: 1
+replaced: 0
+produced: 1
+right:
+	<p>— The hull can't be drilled, it is sealed. If seawater gets in, everything inside will rust very quickly. Besides, I won't drill MY boat, which I am renting to you for a day for your pretty eyes.</p>
+---
+consumed: 1
+replaced: 0
+produced: 1
+right:
+	<p class="OE">— And what if we pile glow sticks into the basket?</p>

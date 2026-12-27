@@ -1,0 +1,19 @@
+consumed: 1
+replaced: 1
+produced: 1
+supersedes:
+	
+right:
+	<p>— Chemical light sources are dim. They are made for signaling and long-lasting use, for example to find your backpack or the right spot. In the dark they can be seen from far away, but they barely light up anything around them. Besides, their spectrum attracts sea creatures: they will hang around, throw themselves a disco, or decide it is a gift and carry off all the sticks as souvenirs.</p>
+---
+consumed: 1
+replaced: 0
+produced: 1
+right:
+	<p class="OE">— Deep-water lamps are heavy and expensive.</p>
+---
+consumed: 1
+replaced: 0
+produced: 1
+right:
+	<p>— Maybe we could save power by switching off the light on the descent?</p>

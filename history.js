@@ -286,7 +286,7 @@
 		try {
 			const result = await TS.api.gitCommit(path, message, text);
 			element(side, 'commitMsg').value = '';
-			openCommitRow(side);
+			closeCommitRow(side);
 			const samePath = currentPath(side) === path;
 			const unchanged = samePath && TS.core.joinText(TS.state[side].lines) === text;
 			if (unchanged) TS.state[side].dirty = false;

@@ -1,5 +1,6 @@
 // owns: Node-only project companion naming, snapshot validation and its JSON format
-// edit for: what a project save carries, tolerance of a hand-edited file
+// edit for: what a project save carries, tolerance of a hand-edited file; links are only
+// referenced by path, the pairs stay in the target's .links companion
 const path = require('node:path');
 const linkFile = require('./link-file.js');
 
@@ -99,7 +100,7 @@ function normalize(snapshot) {
 		view: viewOf(snapshot.view),
 		positions: positionsOf(snapshot.positions),
 		cursor: cursorsOf(snapshot.cursor),
-		links: linkFile.normalize(snapshot.links),
+		links: linkFile.companionPath(target),
 		settings: settingsOf(snapshot.settings),
 	};
 }

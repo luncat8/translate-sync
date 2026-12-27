@@ -56,6 +56,7 @@ test('a pasted path opens, the position returns to the top, and a project restor
 	TS.links.dirty = true;
 	await TS.links.persist();
 	TS.store.saveAgentCursor(4, 3);
+	TS.state.settings.agentEffort = 'low';
 
 	$('btnProjSave').click();
 	const project = path.join(ROOT, dir, 'source.txt.sync');
@@ -66,7 +67,11 @@ test('a pasted path opens, the position returns to the top, and a project restor
 	assert.equal(saved.target, `${dir}/target-en.txt`);
 	assert.deepEqual(saved.view, { line: 3, side: 'left', caret: { left: 5, right: 0 } });
 	assert.deepEqual(saved.cursor, [{ source: `${dir}/source.txt`, target: `${dir}/target-en.txt`, leftIndex: 4, rightIndex: 3 }]);
-	assert.deepEqual({ ...saved.links }, { [SOURCE[2]]: [TARGET[2]] });
+	// the pairs stay in the target's companion; the project only points at it
+	assert.equal(saved.links, `${dir}/target-en.txt.links`);
+	assert.equal(fs.readFileSync(path.join(ROOT, saved.links), 'utf8'), `${SOURCE[2]}\n${TARGET[2]}\n\n`);
+	// only the changed setting is saved, so untouched defaults never shadow a future default
+	assert.deepEqual(saved.settings, { agentEffort: 'low' });
 
 	// A fresh page: only the pasted source path is known, everything else comes from the project.
 	TS.links.clear();
@@ -84,6 +89,8 @@ test('a pasted path opens, the position returns to the top, and a project restor
 	assert.equal($('pathL').value, `${dir}/source.txt`);
 	assert.equal(TS.state.left.lines.join('\n'), SOURCE.join('\n'));
 	assert.ok(TS.links.pairAt(SOURCE[2], TARGET[2]), 'the accepted pair was not restored');
+	assert.equal(TS.state.settings.agentEffort, 'low', 'the changed setting was not restored');
+	assert.equal(TS.state.settings.wrap, true, 'an unsaved setting did not come from the defaults');
 	// the page is another realm, so compare fields instead of objects
 	assert.equal(TS.store.agentCursor().leftIndex, 4);
 	assert.equal(TS.store.agentCursor().rightIndex, 3);

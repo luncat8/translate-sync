@@ -157,7 +157,7 @@ function relInside(abs) {
 
 // A scripted walk and the browser have to agree on where the work stopped, so the run
 // that writes the target also refreshes the project companion the editor loads back.
-async function updateProject(sourceAbs, targetAbs, cursor, grouped) {
+async function updateProject(sourceAbs, targetAbs, cursor) {
 	const source = relInside(sourceAbs);
 	const target = relInside(targetAbs);
 	if (!source || !target) return '';
@@ -171,7 +171,6 @@ async function updateProject(sourceAbs, targetAbs, cursor, grouped) {
 		target,
 		view: { line: cursor.leftIndex, side: 'right', caret: { left: 0, right: 0 } },
 		cursor: projectFile.mergeCursors(previous?.cursor, [{ source, target, leftIndex: cursor.leftIndex, rightIndex: cursor.rightIndex }]),
-		links: grouped,
 	});
 	if (!text) return '';
 	await writeAtomic(abs, text);
@@ -222,7 +221,7 @@ async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, op
 	if (options.write) {
 		await writeAtomic(targetAbs, core.joinText(right));
 		const grouped = await persistLinks(sourceAbs, targetAbs, left, right);
-		const project = await updateProject(sourceAbs, targetAbs, cursor, grouped);
+		const project = await updateProject(sourceAbs, targetAbs, cursor);
 		out.push(`wrote ${targetArg} (${right.length} lines)`);
 		out.push(`links: ${companionAbs(targetAbs)} (${countPairs(grouped)} pairs)`);
 		out.push(project ? `project: ${project} (resume at line ${cursor.leftIndex + 1})` : 'project: outside the served root, not written');

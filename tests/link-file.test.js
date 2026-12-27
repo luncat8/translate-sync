@@ -40,9 +40,10 @@ test('plain records preserve exact strings and require no escaping', () => {
 	assert.deepEqual(plain(linkFile.parse('left\r\nright\r\n\r\n')), { left: ['right'] });
 });
 
-test('malformed or incomplete blocks are skipped without shifting later pairs', () => {
+test('extra lines in a block are dropped while the first pair and later blocks survive', () => {
 	const text = '\nleft\nright\n\norphan\n\nthree\nlines\ninvalid\n\n\n  \n\t\n\nlast\nend';
-	assert.deepEqual(plain(linkFile.parse(text)), { left: ['right'], '  ': ['\t'], last: ['end'] });
+	assert.deepEqual(plain(linkFile.parse(text)), { left: ['right'], three: ['lines'], '  ': ['\t'], last: ['end'] });
+	assert.deepEqual(plain(linkFile.parse('a\nb\n\nc\nd\ntest wrong format, should skip/ remove broken part')), { a: ['b'], c: ['d'] });
 	assert.deepEqual(plain(linkFile.parse('left\nright\n\nleft\nright\n\n')), { left: ['right'] });
 	assert.equal(linkFile.format({ left: ['right', 'right', '', 'two\nlines'], 'bad\rkey': ['right'] }), 'left\nright\n\n');
 	assert.equal(linkFile.format({}), '');

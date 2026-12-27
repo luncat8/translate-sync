@@ -56,8 +56,9 @@ test('serialize writes a readable file that deserialize reads back the same', ()
 	assert.deepEqual(Object.keys(read.positions), ['draft/example1/source.txt']);
 	// a NUL-keyed cursor map becomes an entry a human can edit
 	assert.deepEqual(read.cursor, [{ source: 'draft/example1/source.txt', target: 'draft/example1/target-en.txt', leftIndex: 12, rightIndex: 11 }]);
-	// links keep their null prototype so a text named "__proto__" stays data
-	assert.deepEqual({ ...read.links }, { 'Один говорит.': ['One says.', 'One speaks.'] });
+	// links are a reference to the target's companion, never the pairs themselves
+	assert.equal(read.links, 'draft/example1/target-en.txt.links');
+	assert.doesNotMatch(text, /One says/);
 	assert.deepEqual(read.settings, { wrap: true, agentEffort: 'low' });
 });
 

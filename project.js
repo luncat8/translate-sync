@@ -1,5 +1,5 @@
 // owns: the project save file beside the source — snapshot, restore, its two buttons
-// edit for: what a project carries, restore order, its keyboard shortcut
+// edit for: what a project carries (changed settings, not links), restore order, its keyboard shortcut
 (() => {
 	const $ = (id) => document.getElementById(id);
 	const state = TS.state;
@@ -24,9 +24,19 @@
 			view: { line: state.activeLine, side: state.activeSide, caret: { left: state.caret.left, right: state.caret.right } },
 			positions: state.positions,
 			cursor: state.agentCursor,
-			links: TS.links.snapshot(),
-			settings: state.settings,
+			settings: changedSettings(state.settings),
 		};
+	}
+
+	// Only what differs from the current defaults is saved, so an app update that changes a
+	// default reaches the user instead of being hidden behind an old copy of it.
+	function changedSettings(settings) {
+		const defaults = TS.store.defaultSettings();
+		const out = {};
+		for (const [key, value] of Object.entries(settings)) {
+			if (JSON.stringify(value) !== JSON.stringify(defaults[key])) out[key] = value;
+		}
+		return out;
 	}
 
 	function syncControls() {
@@ -58,21 +68,11 @@
 		}
 	}
 
-	// The companion of the target file is what the rows read, so the project's pairs are
-	// merged there before the panes are opened: an accepted pair survives a lost .links.
-	async function restoreLinks(snapshotData) {
-		const pairs = snapshotData.links;
-		if (!Object.keys(pairs || {}).length) return;
-		try { await TS.api.writeLinks(snapshotData.source, snapshotData.target, pairs, true); }
-		catch (error) { ui.setStatus?.(`Cannot restore links: ${error.message}`); }
-	}
-
 	async function restore(snapshotData) {
-		state.settings = { ...state.settings, ...snapshotData.settings };
+		state.settings = { ...TS.store.defaultSettings(), ...snapshotData.settings };
 		mergePositions(snapshotData.positions);
 		mergeCursors(snapshotData.cursor);
 		syncControls();
-		await restoreLinks(snapshotData);
 		$('pathL').value = snapshotData.source;
 		$('pathR').value = snapshotData.target;
 		if (!(await ui.openSide('left'))) return false;

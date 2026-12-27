@@ -41,23 +41,25 @@ function format(grouped) {
 	return blocks.length ? `${blocks.join('\n\n')}\n\n` : '';
 }
 
+// Only the first two lines of a block form a pair; lines after them are the broken
+// part and are dropped, so one bad note never discards the valid pair above it.
+function addBlock(grouped, block) {
+	if (block.length >= 2) addPair(grouped, block[0], block[1]);
+}
+
 function parse(text) {
 	const grouped = Object.create(null);
 	if (typeof text !== 'string') return grouped;
-	let left = null;
-	let right = null;
-	let malformed = false;
+	let block = [];
 	for (const line of text.split(/\r\n|\r|\n/)) {
 		if (line === '') {
-			if (!malformed && left !== null && right !== null) addPair(grouped, left, right);
-			left = null;
-			right = null;
-			malformed = false;
-		} else if (left === null) left = line;
-		else if (right === null) right = line;
-		else malformed = true;
+			addBlock(grouped, block);
+			block = [];
+		} else {
+			block.push(line);
+		}
 	}
-	if (!malformed && left !== null && right !== null) addPair(grouped, left, right);
+	addBlock(grouped, block);
 	return grouped;
 }
 

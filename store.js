@@ -2,14 +2,10 @@
 // edit for: settings schema, saved positions, link file requests, fetch wrappers
 const KEY = 'translate-sync/v1';
 
-TS.state = {
-	left: { path: '', lines: [''], dirty: false },
-	right: { path: '', lines: [''], dirty: false },
-	activeLine: 0,
-	activeSide: 'left',
-	caret: { left: 0, right: 0 },
-	lastCopy: null,
-	settings: {
+// Project files store only the settings that differ from these, so a new default here
+// reaches every user who has not chosen their own value.
+function defaultSettings() {
+	return {
 		discrete: true,
 		wrap: true,
 		gitHistory: true,
@@ -24,7 +20,17 @@ TS.state = {
 		agentEffort: 'auto',
 		agentCheckpoint: true,
 		reasoningProbe: {},
-	},
+	};
+}
+
+TS.state = {
+	left: { path: '', lines: [''], dirty: false },
+	right: { path: '', lines: [''], dirty: false },
+	activeLine: 0,
+	activeSide: 'left',
+	caret: { left: 0, right: 0 },
+	lastCopy: null,
+	settings: defaultSettings(),
 	positions: {},
 	agentCursor: {},
 };
@@ -86,6 +92,7 @@ function migrateLinks(data) {
 }
 
 TS.store = {
+	defaultSettings,
 	load() {
 		let data = null;
 		try { data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { data = null; }
