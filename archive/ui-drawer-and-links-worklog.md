@@ -35,3 +35,12 @@ changed:
 validation: `node --check` clean; `node --test "tests/*.test.js"` 181/181; jsdom boot shows the drawer closed, the field bound, the value persisted to `settings.agentPrompt`, and the label switching both ways.
 decisions: `#llmPrompt` stays in the open LLM panel — it is the one-shot instruction, not a system prompt; the walk prompt is the one `walk-cli.js dump` prints as `[walk system prompt]`. The drawer leaves the DEFAULT_SYSTEM contract alone (empty field = default, so the cached system prompt stays stable).
 next step: run the walk on draft/example1 acting as the LLM.
+
+## 5 — first translate run on draft/example1, the agent answering as the LLM
+changed:
+- draft/example1/source.txt: 8 minimal typo fixes (рукушками→ракушками, оправится→оправиться, имеющим→имеющих, соведями→соседями, компание/нех/тах, молится→молиться, отпуски→отпуска, хотя хотя→хотя бы) plus the commas those lines missed (data)
+- draft/example1/target-en.txt: 16 English rows, one per source row, markup and `class` attributes preserved (data)
+validation: the real page booted in jsdom against `server.js`, both files opened through the file bars, `chkSendLLM` + `chkFixSource` on, `TS.llm.chat` stubbed with the answers written by me; 16/16 requests pasted and validated, both sides saved through the file API (source 4706 B, target 2953 B), rows stay 1:1 and the target keeps the unfinished last row.
+decisions: the one-shot prompt (`#llmPrompt`) is the only channel that returns fixed sources — `llm.buildPrompt({fixSource:true})` asks for a minimal left fix and the walk contract is right-side only; so the typo fixes went through the one-shot flow. Each answer omitted `## left data:` on the 8 rows that needed no fix, which is the documented shape.
+pitfalls: an open click and the boot restore both call `openSide` and its awaits can land after later edits — a driver must wait for the status change, not for an `Opened` substring (finding).
+next step: ask whether the batch walk should gain a `left data:` channel so typo fixes ride the walk too.
