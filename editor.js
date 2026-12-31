@@ -1,5 +1,5 @@
 // owns: virtualized paired renderer, native cell editing and scrolling
-// edit for: row heights, caret navigation, split/merge, center-copy buttons, row undo buttons, history markers
+// edit for: row heights, caret navigation, split/merge, center-copy buttons, row undo buttons, link drag presses, history markers
 const LINE_PX = 18;
 const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -25,6 +25,8 @@ const ed = TS.editor = {
 	history: { left: null, right: null },
 	preview: null,
 	gutterPress: null,
+	linkDrag: null,
+	linkSwallow: false,
 	onLinesChange: null,
 	wheelRest: 0,
 	hoverLine: -1,
@@ -654,6 +656,56 @@ function gutterClick(gno, event) {
 	ed.setActive(index, side, { caret: 0, focus: true });
 }
 
+// A link button works on press: the pressed row decides one target state — linked when
+// it was inert, unlinked when it was already linked — and dragging across other link
+// buttons sets every row it crosses to that same state. A set, never a per-row toggle.
+function linkRowAt(event) {
+	if (!(event.target instanceof Element)) return -1;
+	const hit = event.target.closest('.linkBtn, .center');
+	const row = hit?.closest('.row');
+	return row ? Number(row.dataset.idx) : -1;
+}
+
+function linkPressStart(event) {
+	if (event.button !== 0 && event.pointerType === 'mouse') return;
+	if (!(event.target instanceof Element) || !event.target.closest('.linkBtn')) return;
+	const index = linkRowAt(event);
+	if (index < 0) return;
+	const state = TS.links.evaluate(index).state;
+	const shift = event.shiftKey;
+	// A conflicting pair without Shift keeps its picker, which a click opens.
+	if (state === 'failed' && !shift) return;
+	event.preventDefault();
+	ed.clearSelection?.();
+	ed.linkDrag = { index, desired: state !== 'linked', shift, pointerId: event.pointerId };
+	TS.links.set(index, ed.linkDrag.desired, shift);
+	ed.render();
+}
+
+function linkPressMove(event) {
+	const drag = ed.linkDrag;
+	if (!drag || event.pointerId !== drag.pointerId) return;
+	const index = linkRowAt(event);
+	if (index < 0 || index === drag.index) return;
+	if ((TS.links.evaluate(index).state === 'linked') === drag.desired) return;
+	TS.links.set(index, drag.desired, drag.shift);
+	ed.render();
+}
+
+function linkPressEnd(event) {
+	const drag = ed.linkDrag;
+	if (!drag || event.pointerId !== drag.pointerId) return;
+	ed.linkDrag = null;
+	// The press already applied the change, so the click that follows a release on the
+	// button must not toggle the row straight back.
+	ed.linkSwallow = true;
+}
+
+function cancelLinkPress() {
+	ed.linkDrag = null;
+	ed.linkSwallow = false;
+}
+
 ed.rowEl = (index) => ed.rowsByIdx.get(index) || null;
 ed.cell = (side, index) => ed.rowsByIdx.has(index) ? paneCell(ed.rowsByIdx.get(index), side) : null;
 ed.totalHeight = () => { if (ed.prefixDirty) rebuildPrefix(); return ed.prefix[rowCount()]; };
@@ -973,6 +1025,12 @@ ed.init = (scrollEl) => {
 	window.addEventListener('pointerup', gutterPointerUp);
 	window.addEventListener('pointercancel', cancelGutterPress);
 	window.addEventListener('blur', cancelGutterPress);
+	window.addEventListener('pointerdown', () => { ed.linkSwallow = false; }, true);
+	ed.innerEl.addEventListener('pointerdown', linkPressStart);
+	window.addEventListener('pointermove', linkPressMove);
+	window.addEventListener('pointerup', linkPressEnd);
+	window.addEventListener('pointercancel', cancelLinkPress);
+	window.addEventListener('blur', cancelLinkPress);
 	window.addEventListener('keydown', (event) => { if (event.key === 'Shift') gutterShift(true); });
 	window.addEventListener('keyup', (event) => { if (event.key === 'Shift') gutterShift(false); });
 	ed.innerEl.addEventListener('contextmenu', (event) => {
@@ -995,6 +1053,7 @@ ed.init = (scrollEl) => {
 		}
 		const link = event.target.closest('.linkBtn');
 		if (link) {
+			if (ed.linkSwallow) { ed.linkSwallow = false; return; }
 			ed.clearSelection?.();
 			TS.links.toggle(Number(link.closest('.row').dataset.idx), event.shiftKey);
 			ed.render();

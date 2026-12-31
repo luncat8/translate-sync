@@ -260,6 +260,39 @@
 				state.settings.discrete = discrete;
 			}
 		});
+		await check('link button works on press and the drag sets every row it crosses', async () => {
+			TS.links.clear();
+			TS.editor.setLines('left', ['s1', 's2', 's3', 's4'], { record: false });
+			TS.editor.setLines('right', ['t1', 't2', 't3', 't4'], { record: false });
+			TS.editor.setActive(0, 'left', { caret: 0 });
+			TS.editor.scrollToLine(0);
+			await raf2();
+			const link = (i) => {
+				const row = TS.editor.rowEl(i);
+				assert(row, `row ${i} is not rendered`);
+				return row._link;
+			};
+			const fire = (target, type) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 7 }));
+			const release = (target) => {
+				fire(target, 'pointerup');
+				target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			};
+			fire(link(0), 'pointerdown');
+			assert(TS.links.evaluate(0).state === 'linked', 'the press did not accept the pair');
+			fire(link(1), 'pointermove');
+			assert(TS.links.evaluate(1).state === 'linked', 'the drag did not reach the next row');
+			release(link(1));
+			assert(TS.links.evaluate(1).state === 'linked', 'the click after the drag toggled the row back');
+			fire(link(2), 'pointerdown');
+			release(link(2));
+			// The second press starts from a linked row, so the drag unlinks instead.
+			fire(link(0), 'pointerdown');
+			fire(link(2), 'pointermove');
+			release(link(2));
+			assert(TS.links.evaluate(0).state === 'inert' && TS.links.evaluate(2).state === 'inert', 'the drag did not unlink both rows');
+			assert(TS.links.evaluate(1).state === 'linked', 'the drag unlinked a row it never crossed');
+			assert(TS.links.evaluate(3).state === 'inert', 'the drag linked a row it never crossed');
+		});
 		fillTestText(true);
 		$('testResults').textContent = results.join('\n');
 		$('testPanel').open = true;

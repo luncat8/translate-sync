@@ -221,23 +221,35 @@ TS.links = {
 		TS.editor.onStateChange?.(cand.writeSide);
 	},
 
-	toggle(index, shift = false) {
+	// Set semantics for a drag over link buttons: the first button decides whether
+	// every row it crosses becomes linked or unlinked, with no per-row toggling.
+	set(index, linked, shift = false) {
 		if (this.loading) return;
 		const s = TS.state;
 		const left = s.left.lines[index] ?? '';
 		const right = s.right.lines[index] ?? '';
 		const pair = this.pairAt(left, right);
-		if (pair) {
-			this.removePair(pair);
-			this.persist();
-			return;
-		}
-		if (this.evaluate(index).state !== 'failed') {
+		if (linked) {
+			if (pair) return;
+			if (shift && this.evaluate(index).state === 'failed') { this.acceptMine(index); return; }
 			if (this.acceptPair(left, right)) this.persist();
 			return;
 		}
-		if (shift) this.acceptMine(index);
-		else this.openPicker(index);
+		if (pair) {
+			this.removePair(pair);
+			this.persist();
+		}
+	},
+
+	toggle(index, shift = false) {
+		if (this.loading) return;
+		const s = TS.state;
+		const pair = this.pairAt(s.left.lines[index] ?? '', s.right.lines[index] ?? '');
+		if (pair || this.evaluate(index).state !== 'failed' || shift) {
+			this.set(index, !pair, shift);
+			return;
+		}
+		this.openPicker(index);
 	},
 
 	paint(btn, index) {

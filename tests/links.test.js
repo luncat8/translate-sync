@@ -65,6 +65,30 @@ test('toggling a linked pair unlinks it everywhere', () => {
 	assert.equal(stateAt(1).state, 'inert');
 });
 
+test('set links or unlinks rows to one state instead of toggling each one', () => {
+	reset(['a', 'b', 'c', 'd'], ['A', 'B', 'C', 'D']);
+	links.set(0, true);
+	links.set(1, true);
+	links.set(2, true);
+	links.set(0, true);
+	for (const index of [0, 1, 2, 3]) assert.equal(stateAt(index).state, index === 3 ? 'inert' : 'linked');
+	// Unlinking with set is idempotent too: rows already unlinked stay unlinked.
+	links.set(1, false);
+	links.set(1, false);
+	links.set(3, false);
+	assert.equal(stateAt(1).state, 'inert');
+	assert.equal(stateAt(0).state, 'linked');
+	assert.equal(stateAt(3).state, 'inert');
+});
+
+test('set with Shift links a conflicting row to the current text', () => {
+	reset(['Cancel', 'Cancel'], ['Annuler', 'Abandonner']);
+	links.accept(0);
+	links.set(1, true, true);
+	assert.equal(stateAt(1).state, 'linked');
+	assert.equal(stateAt(0).expected, 'Abandonner');
+});
+
 test('a pair with an empty side is never accepted', () => {
 	reset(['Hello', ''], ['', 'world']);
 	links.toggle(0);
