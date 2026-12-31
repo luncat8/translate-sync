@@ -12,6 +12,7 @@ agent friendly and agent-like system that will walk line by line and translate/u
 
 6. by default disable thinking or set low depends on model capabilities and if api allow this.
 
+llm should decide is source need correction - if yes - process it, then proceed to translation if it need to be created or updated
 ---
 
 decisions after review:
@@ -21,3 +22,5 @@ decisions after review:
 - rejected answer: setting, default stop (inspect); skip+log and retry stay available.
 - undo/redo per line, not a run snapshot: edits.js records every line splice, so a row, a step
   or the whole run can be undone and redone.
+
+
