@@ -383,20 +383,12 @@ input[type="text"], select {
 	width: 260px;
 	max-width: 100%;
 }
-#llmPrompt {
-	width: 100%;
-	font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	padding: 4px 6px;
-	border: 1px solid #b9c0cb;
-	border-radius: 4px;
-	background: #fff;
-	resize: vertical;
-}
 #walkPanel {
 	background: #e9edf4;
 	border-bottom: 1px solid #bcc4d1;
 	padding: 6px 10px;
 }
+#llmPrompt,
 #walkPrompt {
 	width: 100%;
 	font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

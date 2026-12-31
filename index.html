@@ -75,7 +75,10 @@
 		<label><input type="checkbox" id="chkFixSource"> Minimal fix source</label>
 		<label><input type="checkbox" id="chkTranslate" checked> Translate, keep style &amp; rhythm</label>
 	</div>
-	<textarea id="llmPrompt" rows="4" spellcheck="false" aria-label="LLM prompt"></textarea>
+	<details id="llmPromptDrawer" class="promptDrawer">
+		<summary title="The instruction sent with every one-shot request">Instruction</summary>
+		<textarea id="llmPrompt" rows="6" spellcheck="false" aria-label="One-shot LLM instruction"></textarea>
+	</details>
 </section>
 <section id="walkPanel" hidden>
 	<div class="llmRow">

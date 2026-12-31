@@ -56,13 +56,15 @@ test('llm-ui.js and gui-test.js load before main.js, which wires them at init', 
 	}
 });
 
-test('the walk system prompt lives in a closed drawer, not in the open panel', () => {
+test('both prompt fields live in drawers that start closed', () => {
 	const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-	const panel = html.slice(html.indexOf('id="walkPanel"'), html.indexOf('id="searchBar"'));
-	const drawer = /<details id="walkPromptDrawer"([^>]*)>/.exec(panel);
-	assert.ok(drawer, 'the walk system prompt drawer is missing');
-	assert.ok(!/\bopen\b/.test(drawer[1]), 'the prompt drawer starts expanded');
-	assert.ok(panel.indexOf('id="walkPromptDrawer"') < panel.indexOf('id="walkPrompt"'), 'the prompt is outside the drawer');
+	for (const [drawerId, fieldId, panelEnd] of [['walkPromptDrawer', 'walkPrompt', 'id="searchBar"'], ['llmPromptDrawer', 'llmPrompt', 'id="walkPanel"']]) {
+		const panel = html.slice(html.indexOf('id="llmPanel"'), html.indexOf(panelEnd));
+		const drawer = new RegExp(`<details id="${drawerId}"([^>]*)>`).exec(panel);
+		assert.ok(drawer, `the ${drawerId} is missing`);
+		assert.ok(!/\bopen\b/.test(drawer[1]), `${drawerId} starts expanded`);
+		assert.ok(panel.indexOf(`id="${drawerId}"`) < panel.indexOf(`id="${fieldId}"`), `#${fieldId} is outside its drawer`);
+	}
 });
 
 test('every element id the scripts look up exists in index.html', () => {

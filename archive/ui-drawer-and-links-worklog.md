@@ -44,3 +44,10 @@ validation: the real page booted in jsdom against `server.js`, both files opened
 decisions: the one-shot prompt (`#llmPrompt`) is the only channel that returns fixed sources — `llm.buildPrompt({fixSource:true})` asks for a minimal left fix and the walk contract is right-side only; so the typo fixes went through the one-shot flow. Each answer omitted `## left data:` on the 8 rows that needed no fix, which is the documented shape.
 pitfalls: an open click and the boot restore both call `openSide` and its awaits can land after later edits — a driver must wait for the status change, not for an `Opened` substring (finding).
 next step: ask whether the batch walk should gain a `left data:` channel so typo fixes ride the walk too.
+
+## 6 — the one-shot instruction moves into a drawer as well
+changed:
+- index.html: `#llmPrompt` inside the collapsed `<details id="llmPromptDrawer">`, so the LLM panel shows only its toolbar row and the drawer line (feature)
+- style.css: `#llmPrompt`/`#walkPrompt` share one rule; the duplicated block is gone (dedup)
+- tests/static.test.js: both prompt fields sit inside drawers that start closed (test)
+validation: `node --test "tests/*.test.js"` 181/181; `node --check` n/a (markup and styles only).
