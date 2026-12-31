@@ -41,11 +41,11 @@ getObj().data().action()
 
 - keep this map updated when ownership changes:
 main.js — owns boot/wiring, file bars, clipboard actions, status line, key bindings. edit for toolbar buttons, open/save flow with pasted paths, next-gap jump, keyboard shortcuts.
-llm-ui.js — owns the LLM panel and the walk panel controls. edit for server picker, prompt field, log rendering, walk buttons and policy selects.
+llm-ui.js — owns the LLM panel, the walk panel controls and the system prompt drawer. edit for server picker, prompt fields, log rendering, walk buttons and policy selects.
 gui-test.js — owns the GUI test fixture, the in-app browser checks and the hidden-until-filled results panel. edit for test text, new checks, panel visibility.
 core.js — owns pure text logic (browser + Node). edit for sentence spans, clipboard format, paste rules, selections, wrap estimation, line/word diff, change navigation, pasted-path cleanup, untranslated-row search, text matching.
 store.js — owns shared state, localStorage settings, file-API client and link migration. edit for settings schema, saved positions, link and project requests.
-editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, scroll-to-top restore, center-copy buttons, row undo buttons, history markers, search highlight painting.
+editor.js — owns virtualized paired renderer, native cell editing and scrolling. edit for row heights, caret navigation, scroll-to-top restore, center-copy buttons, row undo buttons by the left gutter, link drag presses, history markers, search highlight painting.
 links.js — owns accepted-translation string pairs, derived inert/linked/failed state, severity, remote-pair picker. edit for link button states, severity colours, picker candidates, link lifetime.
 link-file.js — owns Node-only link companion naming, legacy sidecar path, pruning/migration and plain-text pair format. edit for path identity, validation and serialization.
 project-file.js — owns Node-only project companion naming, snapshot validation, cursor merge and its JSON format. edit for what a project save carries.

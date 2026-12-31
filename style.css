@@ -406,6 +406,15 @@ input[type="text"], select {
 	background: #fff;
 	resize: vertical;
 }
+.promptDrawer {
+	margin: 0 0 6px;
+}
+.promptDrawer summary {
+	padding: 2px 0;
+	font-size: 12px;
+	color: #3c4657;
+	cursor: pointer;
+}
 #walkLog {
 	margin: 6px 0 0;
 	max-height: 140px;

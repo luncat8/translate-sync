@@ -219,6 +219,7 @@
 		});
 		$('walkPrompt').addEventListener('input', (event) => {
 			state.settings.agentPrompt = event.target.value;
+			labelWalkPrompt();
 			TS.store.saveSoon();
 		});
 		$('walkReject').addEventListener('change', (event) => {
@@ -243,6 +244,12 @@
 		syncLlmVisibility(send);
 	}
 
+	// The drawer stays closed, so its summary is the only place that says whether a
+	// custom system prompt is in force.
+	function labelWalkPrompt() {
+		$('walkPromptDrawer').querySelector('summary').textContent = state.settings.agentPrompt ? 'System prompt (custom)' : 'System prompt (default)';
+	}
+
 	// Everything the panel shows about the current settings, in one place, so a
 	// project file can be applied without re-running the bindings.
 	function syncSettings() {
@@ -251,6 +258,7 @@
 		$('llmPrompt').value = state.settings.llmPrompt || TS.llm.buildPrompt({ fixSource: state.settings.llmFixSource, translate: state.settings.llmTranslate });
 		$('walkPrompt').value = state.settings.agentPrompt || '';
 		$('walkPrompt').placeholder = TS.agent.DEFAULT_SYSTEM;
+		labelWalkPrompt();
 		$('walkReject').value = state.settings.agentOnReject || 'stop';
 		$('walkEffort').value = state.settings.agentEffort || 'auto';
 		$('walkCheckpoint').checked = state.settings.agentCheckpoint !== false;

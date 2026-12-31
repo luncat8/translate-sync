@@ -24,3 +24,14 @@ changed:
 validation: `node --check` clean; `node --test "tests/*.test.js"` 180/180 including the new dom test.
 decisions: stale lines from a previous run are dropped when a run starts instead of standing in for results that do not exist yet.
 next step: the system prompt input field moves to a drawer.
+
+## 4 — the walk system prompt lives in a drawer
+changed:
+- index.html: `#walkPrompt` moved inside the collapsed `<details id="walkPromptDrawer">`; the open walk panel keeps only its toolbar, the drawer line and the log (feature)
+- style.css: `.promptDrawer` summary and textarea styling (feature)
+- llm-ui.js: `labelWalkPrompt()` writes "System prompt (default|custom)" on the closed summary, refreshed by `syncSettings` and on input (feature)
+- tests/static.test.js: the prompt sits inside a drawer that starts closed (test)
+- AGENTS.md: map lines for llm-ui.js and editor.js (doc)
+validation: `node --check` clean; `node --test "tests/*.test.js"` 181/181; jsdom boot shows the drawer closed, the field bound, the value persisted to `settings.agentPrompt`, and the label switching both ways.
+decisions: `#llmPrompt` stays in the open LLM panel — it is the one-shot instruction, not a system prompt; the walk prompt is the one `walk-cli.js dump` prints as `[walk system prompt]`. The drawer leaves the DEFAULT_SYSTEM contract alone (empty field = default, so the cached system prompt stays stable).
+next step: run the walk on draft/example1 acting as the LLM.

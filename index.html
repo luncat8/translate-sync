@@ -95,7 +95,10 @@
 			<option value="high">high</option>
 		</select></label>
 	</div>
-	<textarea id="walkPrompt" rows="5" spellcheck="false" aria-label="Agent instructions"></textarea>
+	<details id="walkPromptDrawer" class="promptDrawer">
+		<summary title="The system prompt every walk request starts with">System prompt</summary>
+		<textarea id="walkPrompt" rows="8" spellcheck="false" aria-label="Walk system prompt"></textarea>
+	</details>
 	<pre id="walkLog"></pre>
 </section>
 <section id="searchBar" hidden aria-label="Search active panel">
