@@ -1,0 +1,24 @@
+{
+	"version": 1,
+	"source": "draft/example1/source.txt",
+	"target": "draft/example1/target-en.txt",
+	"view": {
+		"line": 16,
+		"side": "right",
+		"caret": {
+			"left": 0,
+			"right": 0
+		}
+	},
+	"positions": {},
+	"cursor": [
+		{
+			"source": "draft/example1/source.txt",
+			"target": "draft/example1/target-en.txt",
+			"leftIndex": 16,
+			"rightIndex": 16
+		}
+	],
+	"links": "draft/example1/target-en.txt.links",
+	"settings": {}
+}

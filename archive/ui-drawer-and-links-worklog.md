@@ -61,3 +61,11 @@ changed:
 validation: `node --test "tests/*.test.js"` 184/184; the browser test shows the fixed source saved to `l.txt`, in the buffer and gone again after `revertRun`.
 decisions: the left block is a fix, not a rewrite — the prompt forbids touching a correct row, and an echoed block is accepted as "no fix" instead of being rejected, so a chatty model cannot stall a run. Left fixes ride the same step-op log as the right side, so one revert undoes both panes.
 next step: run the walk on draft/example1 as the LLM, source fixes included.
+
+## 8 — the same example walked, source fixes included
+changed:
+- draft/example1/target-en.txt.links: 15 accepted pairs, the fixed source text mapped to its English row (data)
+- draft/example1/source.txt.sync: project companion written by the run — paths, view line 16, cursor 16/16 (data)
+validation: `node walk-cli.js apply draft/example1/source.txt draft/example1/target-en.txt --answers <file> --write --accept-all` answered as the model: `done 15, linked 0, blank 1, source fixed 8`, wrote target (16 lines) and source (16 lines). The result is byte-identical to the one-shot run of section 5 (`cmp` clean on both files), and a second `apply` with an empty answers file walks nothing: `done 0, linked 15, blank 1` with `[resume] nothing left`.
+decisions: the target file was pre-filled with one empty row per source row before the walk, so the blank paragraph row keeps its place — with a 0-byte target the walk inserts from scratch and the target ends up one row short of the source, which the paired editor reads as a one-row drift.
+pitfalls: blank-on-both-sides rows are skipped deterministically and do not consume a right row, so a target that has no rows at all loses the blank separators (finding goes to findings-pitfalls-skills.md).
