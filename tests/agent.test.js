@@ -109,7 +109,7 @@ test('parseAnswer drops prose, fences and blank lines before the contract', () =
 		'```',
 	].join('\n');
 	const answer = agent.parseAnswer(raw);
-	assert.deepEqual(answer, { consumed: 2, replaced: 1, produced: 2, mismatch: '', supersedes: ['r2'], right: ['R2 new', 'R2b extra'] });
+	assert.deepEqual(answer, { consumed: 2, replaced: 1, produced: 2, mismatch: '', left: [], supersedes: ['r2'], right: ['R2 new', 'R2b extra'] });
 });
 
 test('parseAnswer tolerates spaced colons and prose after the bodies', () => {
@@ -247,6 +247,22 @@ test('parseAnswer preserves a trailing tab-only empty row under right:', () => {
 test('an empty translation is rejected when any consumed source row is non-empty', () => {
 	const answer = { consumed: 2, replaced: 0, produced: 1, supersedes: [], right: [''] };
 	assert.equal(agent.validateAnswer(answer, env({ left: ['', 'text'], leftIndex: 0 })).reason, 'empty translation');
+});
+
+test('a left block fixes the source lines it consumed', () => {
+	const answer = agent.parseAnswer('consumed: 1\nreplaced: 1\nproduced: 1\nleft:\n\ta2 fixed\nsupersedes:\n\tr2\nright:\n\tR2');
+	assert.deepEqual(answer.left, ['a2 fixed']);
+	const check = agent.validateAnswer(answer, env());
+	assert.deepEqual(check, { ok: true, noop: false });
+	assert.deepEqual(agent.leftFix(answer, LEFT, 1, 1), ['a2 fixed']);
+});
+
+test('an echoed left block is the no-fix decision, and a wrong line count is refused', () => {
+	const echoed = agent.parseAnswer('consumed: 1\nreplaced: 0\nproduced: 1\nleft:\n\ta2\nright:\n\tR2');
+	assert.equal(agent.validateAnswer(echoed, env()).ok, true);
+	assert.equal(agent.leftFix(echoed, LEFT, 1, 1), null);
+	const short = agent.parseAnswer('consumed: 2\nreplaced: 0\nproduced: 1\nleft:\n\ta2 fixed\nright:\n\tR2');
+	assert.equal(agent.validateAnswer(short, env()).reason, 'left lines');
 });
 
 test('caseLabel names what the counts decided', () => {

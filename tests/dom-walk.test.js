@@ -38,7 +38,7 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	const answers = [
 		'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tr1\nright:\n\tR1',
 		'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tsplit-off',
-		'consumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tr2\nright:\n\tR2',
+		'consumed: 1\nreplaced: 1\nproduced: 1\nleft:\n\ta3 fixed\nsupersedes:\n\tr2\nright:\n\tR2',
 		'thinking out loud\nconsumed: 1\nreplaced: 1\nproduced: 1\nsupersedes:\n\tr3\nright:\n\tR3',
 	];
 	let calls = 0;
@@ -55,6 +55,9 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 	assert.equal(calls, 4);
 	assert.match(TS.agent.state.log.join('\n'), /line 2 -> 2 fill \(1\/0\/1\)/);
 	assert.ok(writes.some((entry) => entry.path === 'r.txt' && entry.text.includes('split-off')), 'the run did not save the translation');
+	assert.equal(TS.state.left.lines[2], 'a3 fixed', 'the left fix did not reach the source buffer');
+	assert.ok(writes.some((entry) => entry.path === 'l.txt' && entry.text.includes('a3 fixed')), 'the run did not save the fixed source');
+	assert.match(TS.agent.state.log.join('\n'), /line 3 -> 3 update \(1\/1\/1\)[^\n]*source fixed/);
 	assert.equal(TS.state.right.dirty, false, 'a saved buffer still claims unsaved work');
 	assert.match(TS.agent.state.log.join('\n'), /source exhausted/);
 	assert.match(win.document.getElementById('status').textContent, /untranslated trailing rows/);
@@ -64,6 +67,8 @@ test('the walk updates the rendered rows and revertRun restores them', { timeout
 
 	TS.agent.revertRun();
 	assert.deepEqual(TS.state.right.lines, ['r1', 'r2', 'r3', 'r4']);
+	assert.deepEqual(TS.state.left.lines, ['a1', 'a2', 'a3', 'a4'], 'the revert left the source fix behind');
+	assert.deepEqual([0, 1, 2].map((i) => TS.editor.rowEl(i)?._taL.value), ['a1', 'a2', 'a3'], 'revert left the fixed source in the DOM');
 	assert.deepEqual([0, 1, 2].map((i) => TS.editor.rowEl(i)?._taR.value), ['r1', 'r2', 'r3'], 'revert left the DOM behind');
 	assert.deepEqual(problems, []);
 });

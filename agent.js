@@ -18,6 +18,11 @@
 		'If a translation exists and is up to date, do not rephrase it without a reason; make minimal changes.',
 		'Prefer the approach that best fits the source style.',
 		'',
+		'Fix the source first: if [left source] itself has a small defect — a typo, a broken word, a',
+		'missing comma — write the corrected lines under left:. Fix only that defect: keep the wording,',
+		'meaning, rhythm and markup. Never rewrite a correct source line, and never repeat unchanged',
+		'source lines in the answer.',
+		'',
 		'Each message gives read-only context before and after the active rows:',
 		'- Only consume 1 or 2 lines from the start of [left source].',
 		'- Only supersede 0 to 4 lines from the start of [right current].',
@@ -50,6 +55,8 @@
 		'consumed: how many lines from the start of [left source] this answer reads (1 or 2)',
 		'replaced: how many lines from the start of [right current] this answer supersedes (0 to 4)',
 		'produced: how many right lines this answer writes (1 to 4)',
+		'left: the fixed [left source] lines, one tab-prefixed line each, as many as consumed (omit the',
+		'  whole block when the source needs no fix)',
 		'supersedes: the exact superseded [right current] lines, one tab-prefixed line each (omit when replaced is 0,',
 		'  and omit when keeping the current lines unchanged — then right: alone writes them)',
 		'right: the resulting right lines, one tab-prefixed line each',
@@ -150,8 +157,8 @@
 	function parseAnswer(text) {
 		const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
 		const { start, end } = contentRange(lines);
-		const answer = { consumed: undefined, replaced: undefined, produced: undefined, mismatch: '', supersedes: [], right: [] };
-		const keyword = /^\s*(consumed|replaced|produced|mismatch)\s*[:=]/;
+		const answer = { consumed: undefined, replaced: undefined, produced: undefined, mismatch: '', left: [], supersedes: [], right: [] };
+		const keyword = /^\s*(consumed|replaced|produced|mismatch|left|supersedes|right)\s*[:=]/;
 		let first = -1;
 		for (let i = start; i < end; i++) if (keyword.test(lines[i])) { first = i; break; }
 		if (first < 0) return answer;
@@ -163,10 +170,12 @@
 			if ((m = /^\s*replaced\s*[:=]\s*(\d+)/.exec(line))) { answer.replaced = Number(m[1]); continue; }
 			if ((m = /^\s*produced\s*[:=]\s*(\d+)/.exec(line))) { answer.produced = Number(m[1]); continue; }
 			if ((m = /^\s*mismatch\s*[:=]\s*(.*)$/.exec(line))) { answer.mismatch = m[1].trim() || 'mismatch'; continue; }
+			if (/^\s*left\s*:\s*$/.test(line)) { mode = 'left'; continue; }
 			if (/^\s*supersedes\s*:\s*$/.test(line)) { mode = 'supersedes'; continue; }
 			if (/^\s*right\s*:\s*$/.test(line)) { mode = 'right'; continue; }
 			if (!line.startsWith('\t')) continue;
-			if (mode === 'supersedes') answer.supersedes.push(line.slice(1));
+			if (mode === 'left') answer.left.push(line.slice(1));
+			else if (mode === 'supersedes') answer.supersedes.push(line.slice(1));
 			else if (mode === 'right') answer.right.push(line.slice(1));
 		}
 		return answer;
@@ -180,6 +189,13 @@
 		if (answer.produced > answer.replaced) return 'split';
 		if (answer.produced < answer.replaced) return 'merge';
 		return 'update';
+	}
+
+	// A left block is only a fix when it differs from the rows it replaces; an echoed source
+	// is the same no-fix decision the model makes by omitting the block.
+	function leftFix(answer, left, leftIndex, consumed) {
+		if (!(answer.left || []).length) return null;
+		return sameLines(answer.left, left.slice(leftIndex, leftIndex + consumed)) ? null : answer.left.slice();
 	}
 
 	function sameLines(a, b) {
@@ -196,6 +212,7 @@
 		if (!Number.isInteger(replaced) || replaced < 0 || replaced > REPLACED_MAX) return { ok: false, reason: 'replaced count' };
 		if (!Number.isInteger(produced) || produced < 1 || produced > PRODUCED_MAX) return { ok: false, reason: 'produced count' };
 		if (answer.right.length !== produced) return { ok: false, reason: 'produced lines' };
+		if (answer.left?.length && answer.left.length !== consumed) return { ok: false, reason: 'left lines' };
 		if (leftIndex + consumed > left.length) return { ok: false, reason: 'consumed past end' };
 		if (rightIndex + replaced > right.length) return { ok: false, reason: 'supersedes past end' };
 		// An omitted echo is the keep answer: it may only repeat the current rows unchanged,
@@ -231,7 +248,7 @@
 	}
 
 	function maxTokensFor(view) {
-		const chars = view.leftSource.concat(view.rightBlock).reduce((sum, line) => sum + line.length, 0);
+		const chars = view.leftSource.concat(view.leftSource, view.rightBlock).reduce((sum, line) => sum + line.length, 0);
 		// Non-Latin scripts tokenize closer to 2 chars/token; room covers supersedes echo + translation.
 		return Math.ceil(chars / 2) + 96;
 	}
@@ -299,14 +316,18 @@
 		}, run.saveDelay);
 	}
 
-	// Disk follows the buffer without a commit; history repaints from the checkpoint.
+	// Disk follows the buffer without a commit; history repaints from the checkpoint. The
+	// source is written only when a step fixed it, so a translation run does not touch it.
 	async function flushSave() {
 		if (!TS.state.right.path) return;
+		const sides = TS.state.left.dirty && TS.state.left.path ? ['left', 'right'] : ['right'];
 		try {
-			await TS.api.write(TS.state.right.path, fileText('right'));
-			TS.state.right.dirty = false;
+			for (const side of sides) {
+				await TS.api.write(TS.state[side].path, fileText(side));
+				TS.state[side].dirty = false;
+			}
 			await TS.links.persist();
-			TS.history?.saved?.('right');
+			for (const side of sides) TS.history?.saved?.(side);
 		} catch (error) {
 			if (run.cursor) run.cursor.saveErrors += 1;
 			logStep(`save failed: ${error.message}`);
@@ -447,14 +468,22 @@
 			return halt(li, `the model says the rows do not match: ${answer.mismatch}${where}`);
 		}
 		const counts = `${answer.consumed}/${answer.replaced}/${answer.produced}`;
+		const fix = leftFix(answer, L, li, answer.consumed);
+		if (fix) {
+			const fixOp = TS.editor.spliceLines('left', li, answer.consumed, fix, 'agent');
+			if (fixOp) c.stepOps.push({ op: fixOp, leftIndex: li, rightIndex: ri });
+			TS.editor.onStateChange?.('left');
+		}
+		const fixMark = fix ? ' source fixed' : '';
 		// A row the answer matched one-to-one is a translation worth remembering: linked,
 		// the next run or the next session skips it instead of asking the model again.
 		const accepted = answer.consumed === 1 && answer.replaced <= 1 && answer.produced === 1
 			&& TS.links.acceptPair(L[li], answer.right[0]);
 		const mark = accepted ? ' linked' : '';
 		if (check.noop) {
+			if (fix) scheduleSave();
 			c.done += 1;
-			logStep(`line ${li + 1} ${caseLabel(answer, true)} (${counts}) ${elapsed} ms${mark}`);
+			logStep(`line ${li + 1} ${caseLabel(answer, true)} (${counts}) ${elapsed} ms${mark}${fixMark}`);
 			Object.assign(c, advance(c, answer));
 			saveCursor(c);
 			return { kind: 'noop', answer };
@@ -467,7 +496,7 @@
 		c.done += 1;
 		Object.assign(c, advance(c, answer));
 		saveCursor(c);
-		logStep(`line ${li + 1} -> ${ri + 1} ${caseLabel(answer, false)} (${counts}) ${elapsed} ms${mark}`);
+		logStep(`line ${li + 1} -> ${ri + 1} ${caseLabel(answer, false)} (${counts}) ${elapsed} ms${mark}${fixMark}`);
 		TS.editor.setActive(c.leftIndex, s.activeSide, { scroll: true });
 		return { kind: 'applied', answer };
 	}
@@ -583,6 +612,7 @@
 		parseAnswer,
 		validateAnswer,
 		advance,
+		leftFix,
 		maxTokensFor,
 		hashPrefix,
 		caseLabel,

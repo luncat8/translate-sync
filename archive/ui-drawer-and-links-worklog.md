@@ -51,3 +51,13 @@ changed:
 - style.css: `#llmPrompt`/`#walkPrompt` share one rule; the duplicated block is gone (dedup)
 - tests/static.test.js: both prompt fields sit inside drawers that start closed (test)
 validation: `node --test "tests/*.test.js"` 181/181; `node --check` n/a (markup and styles only).
+
+## 7 — the walk decides whether the source needs a fix, then translates
+changed:
+- agent.js: the answer contract gains an optional `left:` block — the fixed consumed source rows; `parseAnswer` reads it, `validateAnswer` requires as many lines as `consumed`, `leftFix` treats an echoed block as the no-fix decision; `stepOnce` splices the source before the right side, records the op for `revertRun`, links the fixed text, logs `source fixed`, and `flushSave` writes the source when a step fixed it (feature)
+- agent.js: `DEFAULT_SYSTEM` asks for the source decision first (typo/broken word/missing comma only, never rewording a correct line), `maxTokensFor` reserves room for the left echo (prompt)
+- walk-cli.js: `apply` splices left fixes, links the fixed text, writes the source file on `--write` and shows `[source result]` in a dry run; `dump` spells the left rule out in the answers-file contract (feature)
+- tests/agent.test.js, tests/walk-cli.test.js, tests/dom-walk.test.js: parse/validate/no-fix cases, CLI dry-run and write, browser run with a source fix plus its revert (test)
+validation: `node --test "tests/*.test.js"` 184/184; the browser test shows the fixed source saved to `l.txt`, in the buffer and gone again after `revertRun`.
+decisions: the left block is a fix, not a rewrite — the prompt forbids touching a correct row, and an echoed block is accepted as "no fix" instead of being rejected, so a chatty model cannot stall a run. Left fixes ride the same step-op log as the right side, so one revert undoes both panes.
+next step: run the walk on draft/example1 as the LLM, source fixes included.

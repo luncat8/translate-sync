@@ -144,8 +144,10 @@ function dump(sourceArg, targetArg, sourceAbs, targetAbs, left, right, context) 
 	out.push('[answers file]', [
 		'Write one answer chunk per walked row, chunks separated by a line containing only ---.',
 		'Rows already accepted as a pair, and rows blank on both sides, need no chunk: they are skipped.',
-		'First decide per row whether the right side needs any change. To keep a row unchanged, omit',
-		'the supersedes block entirely and write only the translation under right: (the same lines, once).',
+		'First decide per row whether the left source needs a small fix; when it does, write the fixed',
+		'lines under left: (as many as consumed), and translate from the fixed text.',
+		'Then decide whether the right side needs any change. To keep a row unchanged, omit the',
+		'supersedes block entirely and write only the translation under right: (the same lines, once).',
 		'To change a row, echo the exact current right lines in supersedes: first, then the new lines.',
 		`Apply with: node walk-cli.js apply ${sourceArg} ${targetArg} --answers <file> --write --accept-all`,
 	].join('\n'));
@@ -183,7 +185,8 @@ async function updateProject(sourceAbs, targetAbs, cursor) {
 async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, options) {
 	const chunks = splitAnswers(fs.readFileSync(options.answers, 'utf8'));
 	const cursor = { leftIndex: 0, rightIndex: 0 };
-	const stats = { done: 0, linked: 0, blank: 0 };
+	const stats = { done: 0, linked: 0, blank: 0, fixed: 0 };
+	let sourceChanged = false;
 	const out = [];
 	let stopped = null;
 	for (let index = 0; index < chunks.length && !stopped; index++) {
@@ -204,12 +207,18 @@ async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, op
 			stopped = `line ${li + 1} mismatch: ${answer.mismatch}`;
 			break;
 		}
+		const fix = agent.leftFix(answer, left, li, answer.consumed);
+		if (fix) {
+			left.splice(li, answer.consumed, ...fix);
+			sourceChanged = true;
+			stats.fixed++;
+		}
 		if (!check.noop) right.splice(ri, answer.replaced, ...answer.right);
 		// A row answered one-to-one is its translation: linking it lets the next run — or the
 		// editor after a reload — skip the row instead of asking for it again.
 		if (options.acceptAll && answer.consumed === 1 && answer.replaced <= 1 && answer.produced === 1)
 			links.acceptPair(left[li], answer.right[0], false);
-		out.push(`line ${li + 1} -> ${ri + 1} ${agent.caseLabel(answer, check.noop)} (${answer.consumed}/${answer.replaced}/${answer.produced})`);
+		out.push(`line ${li + 1} -> ${ri + 1} ${agent.caseLabel(answer, check.noop)} (${answer.consumed}/${answer.replaced}/${answer.produced})${fix ? ' source fixed' : ''}`);
 		Object.assign(cursor, agent.advance(cursor, answer));
 		stats.done++;
 	}
@@ -222,17 +231,19 @@ async function apply(sourceArg, targetArg, sourceAbs, targetAbs, left, right, op
 		for (let i = 0; i < rows; i++) links.acceptPair(left[i], right[i], false);
 	}
 	if (options.write) {
+		if (sourceChanged) await writeAtomic(sourceAbs, core.joinText(left));
 		await writeAtomic(targetAbs, core.joinText(right));
 		const grouped = await persistLinks(sourceAbs, targetAbs, left, right);
 		const project = await updateProject(sourceAbs, targetAbs, cursor);
-		out.push(`wrote ${targetArg} (${right.length} lines)`);
+		out.push(`wrote ${targetArg} (${right.length} lines)${sourceChanged ? ` and ${sourceArg} (${left.length} lines)` : ''}`);
 		out.push(`links: ${companionAbs(targetAbs)} (${countPairs(grouped)} pairs)`);
 		out.push(project ? `project: ${project} (resume at line ${cursor.leftIndex + 1})` : 'project: outside the served root, not written');
 	} else {
+		if (sourceChanged) out.push('[source result]', core.joinText(left));
 		out.push('[target result]', core.joinText(right));
-		out.push(`dry run: would write ${targetArg} and ${companionAbs(targetAbs)}`);
+		out.push(`dry run: would write ${targetArg} and ${companionAbs(targetAbs)}${sourceChanged ? ` and ${sourceArg}` : ''}`);
 	}
-	out.push(`done ${stats.done}, linked ${stats.linked}, blank ${stats.blank}${trailing ? `, ${trailing} trailing rows` : ''}`);
+	out.push(`done ${stats.done}, linked ${stats.linked}, blank ${stats.blank}${stats.fixed ? `, source fixed ${stats.fixed}` : ''}${trailing ? `, ${trailing} trailing rows` : ''}`);
 	if (stopped) out.push(stopped);
 	console.log(out.join('\n'));
 	return stopped ? 1 : 0;

@@ -147,6 +147,30 @@ test('apply accepts a keep chunk that omits supersedes, and still requires the e
 	assert.match(rejected.stdout, /line 2 rejected: supersedes lines/);
 });
 
+test('a left block fixes the source file and links the fixed text', async (t) => {
+	const answers = [
+		'consumed: 1\nreplaced: 1\nproduced: 1\nleft:\n\tOne fixed\nsupersedes:\n\t\nright:\n\tUn',
+		'---',
+		'consumed: 1\nreplaced: 0\nproduced: 1\nright:\n\tDeux',
+		'',
+	].join('\n');
+	const { paths } = fixture(t, { 'a.txt': 'One\nTwo', 'b.txt': '', 'answers.txt': answers });
+	const dry = await run(['apply', paths['a.txt'], paths['b.txt'], '--answers', paths['answers.txt'], '--accept-all']);
+	assert.match(dry.stdout, /line 1 -> 1 update \(1\/1\/1\) source fixed/);
+	assert.match(dry.stdout, /\[source result\]\nOne fixed\nTwo/);
+	assert.equal(fs.readFileSync(paths['a.txt'], 'utf8'), 'One\nTwo');
+	assert.equal(fs.readFileSync(paths['b.txt'], 'utf8'), '');
+
+	const done = await run(['apply', paths['a.txt'], paths['b.txt'], '--answers', paths['answers.txt'], '--accept-all', '--write']);
+	assert.equal(done.code, 0, done.stdout);
+	assert.match(done.stdout, /source fixed 1/);
+	assert.match(done.stdout, /and .*a\.txt \(2 lines\)/);
+	assert.equal(fs.readFileSync(paths['a.txt'], 'utf8'), 'One fixed\nTwo');
+	assert.equal(fs.readFileSync(paths['b.txt'], 'utf8'), 'Un\nDeux');
+	// The pair remembers the fixed source, so the run is resumable past both rows.
+	assert.equal(fs.readFileSync(`${paths['b.txt']}.links`, 'utf8'), 'One fixed\nUn\n\nTwo\nDeux\n\n');
+});
+
 test('prune drops dead pairs only on --write and migrates legacy pairs into the companion', async (t) => {
 	const { root, paths } = fixture(t, {
 		'a.txt': 'One\nTwo',
