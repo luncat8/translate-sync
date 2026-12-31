@@ -56,6 +56,10 @@
 				results.push(`FAIL ${name}: ${error.message}`);
 			}
 		};
+		// A run starts empty: lines from the previous run must not stand in for results
+		// that do not exist yet.
+		$('testPanel').hidden = true;
+		$('testResults').textContent = '';
 		fillTestText(true);
 		await raf2();
 		await check('selected line Y and numbers align on both sides', async () => {
@@ -294,8 +298,12 @@
 			assert(TS.links.evaluate(3).state === 'inert', 'the drag linked a row it never crossed');
 		});
 		fillTestText(true);
+		// The panel costs no space until a run actually produced results, so an unused
+		// page shows no empty results strip under the panes.
+		const panel = $('testPanel');
 		$('testResults').textContent = results.join('\n');
-		$('testPanel').open = true;
+		panel.hidden = results.length === 0;
+		panel.open = results.length > 0;
 		setStatus(`GUI checks finished: ${results.filter((r) => r.startsWith('PASS')).length}/${results.length} passed — details below the panes.`);
 	}
 

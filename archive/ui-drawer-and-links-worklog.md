@@ -14,4 +14,13 @@ changed:
 - gui-test.js: drag check (press, drag to link, drag to unlink, untouched rows stay put) (test)
 - tests/links.test.js: `set` is idempotent and Shift links a conflicting row (test)
 validation: `node --check` clean; `node --test "tests/*.test.js"` 179/179; GUI checks pass (the caret-highlight one needs real layout rects).
-next step: GUI test results panel only when available.
+next step: the system prompt input field moves to a drawer.
+
+## 3 — GUI test results cost no space until available
+changed:
+- index.html: `#testPanel` starts `hidden`; gui-test.js clears the old lines at the start of a run and reveals the panel open only when the run produced results (feature)
+- tests/dom-gui.test.js: boot asserts hidden and empty, a run asserts visible and filled (test)
+- AGENTS.md: ownership line of gui-test.js follows the panel (doc)
+validation: `node --check` clean; `node --test "tests/*.test.js"` 180/180 including the new dom test.
+decisions: stale lines from a previous run are dropped when a run starts instead of standing in for results that do not exist yet.
+next step: the system prompt input field moves to a drawer.
