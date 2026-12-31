@@ -3,7 +3,7 @@
 const LINE_PX = 18;
 const PAD_Y = 4;
 const FONT = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-const FIXED_W = 46 + 72 + 46;
+const FIXED_W = 46 + 44 + 72 + 44 + 46;
 const TEXT_PAD_X = 16;
 
 const ed = TS.editor = {
@@ -153,6 +153,8 @@ function createRow(index) {
 	rowEl.dataset.idx = String(index);
 	const gutterL = document.createElement('div');
 	gutterL.className = 'gno left';
+	const undoCol = document.createElement('div');
+	undoCol.className = 'rowUndo';
 	const cellL = createCell(index, 'left');
 	const center = document.createElement('div');
 	center.className = 'center';
@@ -168,6 +170,7 @@ function createRow(index) {
 	btnRedo.dataset.undo = 'redo';
 	btnRedo.title = 'Redo this row (Ctrl+Alt+Shift+Z)';
 	btnRedo.textContent = '⟳';
+	undoCol.append(btnUndo, btnRedo);
 	const btnToLeft = document.createElement('button');
 	btnToLeft.type = 'button';
 	btnToLeft.className = 'cbtn';
@@ -183,11 +186,11 @@ function createRow(index) {
 	const btnLink = document.createElement('button');
 	btnLink.type = 'button';
 	btnLink.className = 'linkBtn';
-	center.append(btnUndo, btnToLeft, btnLink, btnToRight, btnRedo);
+	center.append(btnToLeft, btnLink, btnToRight);
 	const cellR = createCell(index, 'right');
 	const gutterR = document.createElement('div');
 	gutterR.className = 'gno right';
-	rowEl.append(gutterL, center, gutterR);
+	rowEl.append(gutterL, undoCol, center, gutterR);
 	rowEl._taL = cellL._ta;
 	rowEl._taR = cellR._ta;
 	rowEl._gL = gutterL;

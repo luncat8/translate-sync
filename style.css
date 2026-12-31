@@ -147,12 +147,12 @@ input[type="text"], select {
 	z-index: 1;
 }
 .pane.left {
-	left: 46px;
+	left: 90px;
 	right: calc(50% + 36px);
 }
 .pane.right {
 	left: calc(50% + 36px);
-	right: 46px;
+	right: 90px;
 }
 .row {
 	position: absolute;
@@ -160,7 +160,7 @@ input[type="text"], select {
 	right: 0;
 	top: 0;
 	display: grid;
-	grid-template-columns: 46px 1fr 72px 1fr 46px;
+	grid-template-columns: 46px 44px 1fr 72px 1fr 44px 46px;
 	align-items: stretch;
 	border-bottom: 1px solid #edf0f4;
 	background: #fff;
@@ -183,7 +183,17 @@ input[type="text"], select {
 	cursor: grabbing;
 }
 .gno.left { grid-column: 1; }
-.gno.right { grid-column: 5; }
+.rowUndo {
+	grid-column: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	background: #f4f6f9;
+	border-right: 1px solid #edf0f4;
+	pointer-events: auto;
+}
+.gno.right { grid-column: 7; }
 .row.selected .gno {
 	background: #2563eb;
 	color: #fff;
@@ -297,7 +307,7 @@ input[type="text"], select {
 	scrollbar-width: none;
 }
 .center {
-	grid-column: 3;
+	grid-column: 4;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -322,7 +332,7 @@ input[type="text"], select {
 	opacity: 1;
 	pointer-events: auto;
 }
-.center .cbtn[data-undo] {
+.rowUndo .cbtn[data-undo] {
 	color: #6d7787;
 }
 .center .linkBtn {

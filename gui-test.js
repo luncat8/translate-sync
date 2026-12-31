@@ -230,6 +230,15 @@
 			assert(sideText('right', 20) === 'hover source', `the arrow copied row ${state.activeLine} instead of the hovered row`);
 			assert(state.activeLine === 20, 'the copied row did not become the active line');
 		});
+		await check('row undo sits by the left line numbers, outside the center', async () => {
+			TS.editor.setLineText('left', 20, 'undo me');
+			TS.editor.render();
+			const row = TS.editor.rowEl(20);
+			assert(row._undo.closest('.rowUndo'), 'undo button is not in the undo column');
+			assert(row._redo.closest('.rowUndo'), 'redo button is not in the undo column');
+			assert(!row.querySelector('.center').contains(row._undo), 'undo button is still in the center');
+			assert(row._undo.hidden === false, 'undo button is hidden for an edited row');
+		});
 		await check('wheel keeps scrolling by whole rows', async () => {
 			const scrollEl = $('scroll');
 			const discrete = state.settings.discrete;
